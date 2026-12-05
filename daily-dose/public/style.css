@@ -252,7 +252,7 @@ input, select { border: 1.5px solid var(--line-strong); background: #fff; border
 .mark.none { border: 2px dashed #7a7466; }
 .roster li { background: none; font-size: 1rem; padding: .6rem 0 .7rem; }
 .roster .roster-count { font-size: .9375rem; color: var(--muted); }
-/* Roster as a contribution grid (like GitHub): 50 day columns (75 with Volume Three), rows P, S, E.
+/* Roster as a contribution grid (like GitHub): 50 day columns (75 with Volume Three, 100 with Volume Four), rows P, S, E.
    Columns share the width, so it fits a 360 px phone without sideways scroll;
    there the cells are thin bars, on a desktop near squares. Each state differs
    by more than hue: filled dark, filled light, outlined empty, flat grey. */
@@ -287,6 +287,22 @@ input, select { border: 1.5px solid var(--line-strong); background: #fff; border
 .volume-band .band { border-bottom: 2px solid var(--v3); color: var(--v3); font-size: .9375rem; font-weight: 700; line-height: 1.3; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .roster-legend .cell.v3 + .cell.v3 { margin-left: -.15rem; }
 .day-seal.v3 { color: var(--v3); border-color: var(--v3-late); }
+/* Volume Four (Days 76 to 100): the same four states in plum, at the blue's and
+   the green's lightness steps, after a second narrow gap and under its own band. */
+:root { --v4: #5e3a6b; --v4-late: #bca0c8; --v4-none-edge: #9c88a6; --v4-coming: #e4dce7; --v4-locked: #b7aabd; }
+.cell.on.v4 { background: var(--v4); }
+.cell.late.v4 { background: var(--v4-late); }
+.cell.none.v4 { box-shadow: inset 0 0 0 1px var(--v4-none-edge); }
+.cell.coming.v4 { background: var(--v4-coming); }
+.cell.locked.v4 { background: var(--v4-locked); }
+.roster-grid.with-v3.with-v4 { grid-template-columns: 1.1rem repeat(50, minmax(0, 1fr)) .25rem repeat(25, minmax(0, 1fr)) .25rem repeat(25, minmax(0, 1fr)); }
+.roster-axis .tick.v4 { color: var(--v4); }
+.volume-band .band.v4 { border-bottom-color: var(--v4); color: var(--v4); }
+.roster-legend .cell.v4 + .cell.v4 { margin-left: -.15rem; }
+.day-seal.v4 { color: var(--v4); border-color: var(--v4-late); }
+/* With two later volumes a band is 25 of 100 columns: on a phone it carries the short name. */
+.volume-band .band-short { display: none; }
+@media (max-width: 640px) { .with-v4.volume-band .band-long { display: none; } .with-v4.volume-band .band-short { display: inline; } }
 .roster-key { margin: .25rem 0 0; }
 /* The Stars view: 0 to 5 stars from pale to dark rust (the star colour), apart
    from the neutral greys and the outlined white of the checkmark view. */

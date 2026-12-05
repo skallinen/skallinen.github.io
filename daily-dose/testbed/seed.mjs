@@ -116,6 +116,27 @@ if (process.env.VOLUME3) {
   anthology.works.push(...volume.works);
 }
 
+// 4c. Volume Four (VOLUME4=1, or VOLUME4=path; needs VOLUME3): Days 76 to 100
+// added the way scripts/seed-volume-four.mjs adds them in production (same
+// plan), from webapp/data/volume-4.json next to the anthology. With
+// DAY1_OFFSET=77 today is Day 78, three days into Volume Four.
+if (process.env.VOLUME4) {
+  if (!process.env.VOLUME3) throw new Error('VOLUME4 needs VOLUME3: Volume Four follows Day 75.');
+  const { planVolumeFour } = await import('../scripts/volume-four.mjs');
+  const volumePath = process.env.VOLUME4 !== '1' ? process.env.VOLUME4 : join(dirname(anthologyPath), 'volume-4.json');
+  const volume = JSON.parse(readFileSync(volumePath, 'utf8'));
+  const programme = writes.find(([p]) => p === base)[1];
+  const plan = planVolumeFour({ volume, descriptions, existingIds: anthology.works.map(w => w.id),
+    programme: { startDate, timezone, boundaries: programme.boundaries.map(t => t.toMillis()), dayWorkIds: programme.dayWorkIds } });
+  programme.boundaries = plan.boundaries.map(ts);
+  programme.dayWorkIds = plan.dayWorkIds;
+  for (const w of plan.works) {
+    set(`${base}/works/${w.id}`, { ...w.work, openAt: ts(w.openAt), closeAt: ts(w.closeAt), revealedAt: null });
+    set(`${base}/texts/${w.id}`, w.text);
+  }
+  anthology.works.push(...volume.works);
+}
+
 // 5. A little earlier activity by the background members, so a tester who
 // submits a response has peers to see. Shapes satisfy rowShape().
 const hour = 3600000;

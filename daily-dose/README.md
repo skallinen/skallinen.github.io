@@ -35,7 +35,7 @@ read it, and accept a change only when it equals the owner's own private row
 after the write, so nobody can forge or hide another member's checkmark.
 Ratings, thoughts, drafts and reader progress stay in the private rows, which
 the organiser cannot read. The roster draws the same record as a grid per
-member (50 day columns, 75 with Volume Three, rows poem, story, essay; on the day, catch-up, not
+member (50 day columns, 75 with Volume Three, 100 with Volume Four, rows poem, story, essay; on the day, catch-up, not
 checked off, coming), built in the client from `days` and `checks`, so no
 extra reads. Each member also sees their own grid, same code and legend, in
 the progress strip at the top of the reading page, built from their own feed
@@ -422,6 +422,13 @@ remain in the private editorial workspace's ignored `data/` directory.
   to 50 is written. The plan is `scripts/volume-three.mjs` (tested in
   `test/volumes.test.mjs`); the test bed uses it with `VOLUME3=1`
   (`DAY1_OFFSET=52` makes today Day 53).
+- `scripts/seed-volume-four.mjs`: adds Volume Four (Days 76 to 100) the same
+  way, from `webapp/data/volume-4.json` (`webapp/export_volume4.py`) and
+  `descriptions.json`: 151 writes, `boundaries` 76 to 101, `dayWorkIds` 75 to
+  100, nothing of Days 1 to 75 written. Both plans are
+  `scripts/volume-plan.mjs` (`volume-three.mjs`, `volume-four.mjs` name the
+  volume); the test bed uses it with `VOLUME3=1 VOLUME4=1`
+  (`DAY1_OFFSET=77` makes today Day 78).
 
 ### Volume Three
 
@@ -431,6 +438,38 @@ so it shows 50 days until the seed runs and 75 after. The grids draw Days 51 to
 keeps the rust scale on rated cells. The rules allow 225 texts in completions,
 seen and rankings (was 150); deploy them with `scripts/update-rules.mjs` before
 anyone can check off a 151st text, that is before Day 51.
+
+### Volume Four
+
+Days 76 to 100; Day 76 opens 10.12.2026 00:00 Helsinki, Day 100 closes at the
+midnight after 3.1.2027. As for Volume Three, the client shows 75 days until the
+seed runs and 100 after. Its columns are plum after a second narrow gap, under
+a "Volume Four" band (on a phone the bands read "Vol. 3" and "Vol. 4"); the
+seal turns plum on its days. The welcome page says a hundred days and 300
+readings. The rules allow 300 texts in completions, seen and rankings (was
+225): a member who has checked off all 225 texts of Days 1 to 75 is refused
+the 226th under the old rules, so the rules go first.
+
+Going live, from this branch on the Mac (`daily-dose/`), in this order:
+
+1. Rules. Backup taken 5.12.2026 (live ruleset d20dd008, which holds the
+   fragment of master 69cb903 exactly once):
+   `~/common/projects/daily-dose/rules-backups/firestore-before-volume-four-2026-12-05.rules`
+   and `.fragment.rules`. Refresh the operator login (`npx -y
+   firebase-tools@15.23.0 projects:list`), then `node scripts/update-rules.mjs
+   <backup> <fragment>` (dry run, `validated: true`, run 5.12.) and the same
+   with `--apply` (prints the new ruleset and the rollback, d20dd008). If the
+   live rules changed since the backup, it stops: take a new backup first.
+2. Seed: `node scripts/seed-volume-four.mjs` (dry run; 5.12.2026: 151 writes,
+   225 to 300 works, 75 to 100 days, nothing old written, saved as
+   `output/volume-4-webapp-dry-run-2026-12-05.json` in the workspace), then
+   `--apply`, before Day 76 (10.12. 00:00 Helsinki).
+3. Push the client: `git push origin daily-dose-volume-4:master` from the VM
+   (a fast-forward from 69cb903; `app.js?v=volume-four-1`). Pushing first is
+   harmless too: the length comes from `boundaries`.
+4. Rolling back: the client by pushing 69cb903; the rules by releasing
+   d20dd008. The seed is create-only and has no undo script, but nobody can
+   read the new texts before Day 76 opens.
 - `scripts/backfill-read-uids.mjs`: stamps the response rows with their owner
   and club (`uid`, `club`) for the one query of "Fewer live connections", and
   holds its switch (`--enable`, `--disable`) and its undo (`--remove`). Dry run

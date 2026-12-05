@@ -370,6 +370,25 @@ as `{ rules: { files: [{ name, content }] } }`.
 same plan as `scripts/seed-volume-three.mjs`; `DAY1_OFFSET=52` makes today Day 53.
 Without it the bed stays at 50 days, which the checks above expect (`OF 50`).
 
+## Volume Four
+
+`VOLUME4=1` (with `VOLUME3=1`) adds Days 76 to 100 from `webapp/data/volume-4.json`
+with the plan of `scripts/seed-volume-four.mjs`; `DAY1_OFFSET=77` makes today Day 78.
+
+```sh
+VOLUME3=1 VOLUME4=1 DAY1_OFFSET=77 scripts/testbed.sh start && node testbed/seed-finished.mjs
+node testbed/check-volume-four.mjs          # CHECK_SHOTS=dir keeps screenshots
+scripts/testbed.sh stop
+```
+
+5.12.2026, on the Mac (JDK from `nix shell nixpkgs#jdk21_headless`): 16 of 16
+ok. Priya at 360 px: DAY 78 OF 100 seal in plum, 300 cells with both gaps,
+bands "Vol. 3" and "Vol. 4", axis 1 to 80 and 100 without overlap, no sideways
+scroll; her 232nd check off (after 231 seeded) is stored and survives a reload,
+so the completion record passes the 300 cap. Aino's roster at 1200 px: seven
+member grids, bands "Volume Three" and "Volume Four". No console errors. Unit
+tests 80 of 80, rules suite 48 of 48 (`firebase emulators:exec`, Firestore on 8189).
+
 ## Fewer live connections check
 
 `testbed/check-fewer-listeners.mjs` checks "Fewer live connections" (SPEC.md)

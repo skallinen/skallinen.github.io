@@ -12,7 +12,7 @@ import { rankOrder, rankScores, starChanges, rankLine, rankItem } from './rankin
 import { descriptionHtml } from './description.mjs';
 import { results, nextPair, pairKey, addChoice, validChoice, drawSeed, islandCard, islandRow } from './desert-island.mjs';
 import { startDrag, step } from './drag.mjs';
-import { VOLUME_THREE, volumeThree } from './volumes.mjs';
+import { LATER_VOLUMES, volumeOf } from './volumes.mjs';
 import { COPY_KEY, paintCopy, usableCopy, OUTBOX_ACTIONS, outboxEntries, notConnected, retryDelay } from './outbox.mjs';
 // The server clock as last measured, kept for a page that starts offline (SPEC.md, "Counted when it was done").
 const CLOCK_KEY = 'daily-dose-clock';
@@ -518,11 +518,11 @@ function showNews() {
 
 function login() {
   shell(`<section class="welcome"><p class="eyebrow">A BETTER BOOK CLUB ANTHOLOGY</p>
-    <h1>A little,<br><em>every day.</em></h1><p class="welcome-copy">Seventy-five days of poems, stories and essays.<br>A quiet place to read, reflect, and hear each other.</p>
+    <h1>A little,<br><em>every day.</em></h1><p class="welcome-copy">A hundred days of poems, stories and essays.<br>A quiet place to read, reflect, and hear each other.</p>
     <button class="primary google" data-action="login"><span aria-hidden="true">G</span>Sign in with Google</button>
     <p class="fine-print">Sign in with the Google account you use for the book club.</p>
     ${state.config.demo ? `<div class="demo-picker"><label for="demo-user">Try the local demo as</label><select id="demo-user">${state.config.demoUsers.map(u => `<option value="${u.uid}">${u.name}${u === state.config.demoUsers[0] ? ' · organiser' : ''}</option>`).join('')}</select><button class="secondary" data-action="demo-login">Enter demo →</button></div>` : ''}
-    <div class="welcome-rule"><span><strong>75</strong> days</span><span><strong>225</strong> readings</span><span><strong>140</strong> characters per thought</span></div></section>`);
+    <div class="welcome-rule"><span><strong>100</strong> days</span><span><strong>300</strong> readings</span><span><strong>140</strong> characters per thought</span></div></section>`);
 }
 
 let signInTimer = 0;
@@ -676,7 +676,7 @@ function render() {
   const strip = drawn.strip = personalStrip(feed), filters = drawn.filters = filterBar();
   shell(`<section class="feed-intro"><div><p class="eyebrow">${esc(feed.club.name)}</p><h1>${hero}</h1>
     <p class="intro-sub">${campaign.currentDay < 1 ? 'Your first three readings will open at midnight.' : campaign.currentDay > total ? 'Catch up, revisit a favourite, and keep the conversation going.' : 'Three readings. A moment to yourself. A thought to share.'}</p></div>
-    <div class="day-seal${volumeThree(activeDay) ? ' v3' : ''}" aria-label="Day ${activeDay} of ${total}"><span>DAY</span><strong>${idNumber(activeDay)}</strong><small>OF ${total}</small></div></section>
+    <div class="day-seal${volumeOf(activeDay) ? ` ${volumeOf(activeDay).key}` : ''}" aria-label="Day ${activeDay} of ${total}"><span>DAY</span><strong>${idNumber(activeDay)}</strong><small>OF ${total}</small></div></section>
     ${strip}
     ${podcastLine(feed)}
     ${howItWorks(zone)}
@@ -837,7 +837,7 @@ const orgMark = x => x
   : '<span class="mark none" aria-hidden="true"></span><span class="sr-only">not yet</span>';
 
 // The roster as a contribution grid, like GitHub's: one column per day (Day 1 to
-// 50, or 75 with Volume Three), one row per text (P poem, S story, E essay). A cell is "on" (checked off
+// 50, 75 with Volume Three, 100 with Volume Four), one row per text (P poem, S story, E essay). A cell is "on" (checked off
 // on the day), "late" (catch-up), "none" (released, not checked off; today too)
 // or "coming" (a later day). On the day and catch-up are the checkmark times the
 // organiser page already reads (server time against the day's local midnight).
@@ -889,13 +889,17 @@ const gridSwitch = (attr, stars) => `<div class="filters roster-switch" role="gr
   `<button data-${attr}="${key}" class="filter ${(stars ? 'stars' : 'checks') === key ? 'active' : ''}" aria-pressed="${(stars ? 'stars' : 'checks') === key}">${label}</button>`).join('')}</div>`;
 // One member's grid, shared by the organiser's roster and the member's own page:
 // `days` are the released days, `kindOf` gives a released text's cell kind. The
-// tooltip names the text and its author. One column per programme day (50, or
-// 75 once Volume Three is stored); Volume Three's columns are drawn in blue.
+// tooltip names the text and its author. One column per programme day (50, 75
+// once Volume Three is stored, 100 once Volume Four is); Volume Three's columns
+// are drawn in blue, Volume Four's in plum.
 const gridDays = c => c.totalDays ?? 50;
-// With Volume Three a narrow empty track parts Day 50 from Day 51 (style.css
-// .with-v3), so a day's grid column is one further on from Day 51.
-const gridClass = c => `roster-grid${gridDays(c) >= VOLUME_THREE.firstDay ? ' with-v3' : ''}`;
-const gridColumn = n => n + 1 + (volumeThree(n) ? 1 : 0);
+// The later volumes the programme has reached, in order.
+const shownVolumes = c => LATER_VOLUMES.filter(v => gridDays(c) >= v.firstDay);
+// Before each later volume a narrow empty track parts it from the day before
+// (style.css .with-v3, .with-v4), so a day's grid column is one further on per
+// volume start at or before it.
+const gridClass = c => `roster-grid${shownVolumes(c).map(v => ` with-${v.key}`).join('')}`;
+const gridColumn = n => n + 1 + LATER_VOLUMES.filter(v => n >= v.firstDay).length;
 function gridCells(c, days, kindOf) {
   const byDay = new Map(days.map(d => [d.number, d]));
   return GRID_ROWS.map(([cat]) => Array.from({ length: gridDays(c) }, (_, i) => {
@@ -910,10 +914,10 @@ function progressGrid(c, days, kindOf, label, words = CELL_WORDS) {
   const rows = gridCells(c, days, kindOf);
   const count = kind => rows.flat().filter(x => x.kind === kind).length;
   const summary = Object.keys(words).filter(k => count(k)).map(k => `${count(k)} ${words[k]}`).join(', ');
-  const gap = n => n === VOLUME_THREE.firstDay ? '<span class="volume-gap" aria-hidden="true"></span>' : '';
+  const gap = n => LATER_VOLUMES.some(v => v.firstDay === n) ? '<span class="volume-gap" aria-hidden="true"></span>' : '';
   return `<div class="${gridClass(c)}" role="img" aria-label="${esc(label)}, texts by day: ${summary}">${rows.map((row, i) =>
     `<span class="grid-label" aria-hidden="true">${GRID_ROWS[i][1]}</span>${row.map(x =>
-      `${gap(x.n)}<span class="cell ${x.kind}${volumeThree(x.n) ? ' v3' : ''}" title="Day ${idNumber(x.n)}${volumeThree(x.n) ? ` (${VOLUME_THREE.name})` : ''}, ${dateLabel(addDays(c.startDate, x.n - 1))}, ${category[x.cat]}${x.work ? `, “${esc(x.work.title)}”${x.work.author ? ` by ${esc(x.work.author)}` : ''}` : ''}: ${words[x.kind]}"></span>`).join('')}`).join('')}</div>`;
+      `${gap(x.n)}<span class="cell ${x.kind}${volumeOf(x.n) ? ` ${volumeOf(x.n).key}` : ''}" title="Day ${idNumber(x.n)}${volumeOf(x.n) ? ` (${volumeOf(x.n).name})` : ''}, ${dateLabel(addDays(c.startDate, x.n - 1))}, ${category[x.cat]}${x.work ? `, “${esc(x.work.title)}”${x.work.author ? ` by ${esc(x.work.author)}` : ''}` : ''}: ${words[x.kind]}"></span>`).join('')}`).join('')}</div>`;
 }
 const rosterGrid = (o, r, vis) => vis
   ? progressGrid(o.campaign, o.days, starKind(vis, r.uid), r.name, STAR_WORDS)
@@ -929,23 +933,27 @@ function myGrid(feed) {
     : progressGrid(feed.campaign, feed.days, checkKind(checks), 'You');
   return `<div class="my-grid">${gridSwitch('my-grid-view', stars)}${rosterLegend(feed.campaign, stars, true)}${grid}</div>`;
 }
-// The day axis (1, 10, 20 ... 50, or to 75) sits once above the roster, on the
-// same columns; with Volume Three a blue band names days 51 to 75 above it.
+// The day axis (1, 10, 20 ... 50, or to 75 or 100) sits once above the roster,
+// on the same columns; above it a band in each later volume's colour names its
+// days (Volume Three blue, 51 to 75; Volume Four plum, 76 to 100).
 // `own` is the member's own grid: their own stars, no locked cells.
 function rosterLegend(c, stars = false, own = false) {
-  const total = gridDays(c), v3 = total >= VOLUME_THREE.firstDay;
-  const marks = v3 ? [1, 10, 20, 30, 40, 50, 60, total] : [1, 10, 20, 30, 40, 50];
-  const ticks = marks.map(n => `<span class="tick${n === total ? ' end' : ''}${volumeThree(n) ? ' v3' : ''}" style="grid-column: ${n === total ? `${gridColumn(n) - (v3 ? 5 : 3)} / ${gridColumn(n) + 1}` : `${gridColumn(n)} / span 4`}">${n}</span>`).join('');
-  const band = v3 ? `<div class="${gridClass(c)} roster-axis volume-band" aria-hidden="true"><span class="grid-label"></span><span class="band" style="grid-column: ${gridColumn(VOLUME_THREE.firstDay)} / ${gridColumn(total) + 1}">${VOLUME_THREE.name}</span></div>` : '';
-  const v3Legend = !v3 ? '' : `<span class="legend-item"><span class="cell ${stars ? 'coming' : 'on'} v3" aria-hidden="true"></span>${stars ? '' : '<span class="cell late v3" aria-hidden="true"></span>'} ${VOLUME_THREE.name}, Days ${VOLUME_THREE.firstDay} to ${total}</span>`;
+  const total = gridDays(c), later = shownVolumes(c);
+  const marks = [1, ...Array.from({ length: Math.floor((total - 1) / 10) }, (_, i) => (i + 1) * 10).filter(n => n <= total - (later.length > 1 ? 15 : 10)), total];
+  const ticks = marks.map(n => `<span class="tick${n === total ? ' end' : ''}${volumeOf(n) ? ` ${volumeOf(n).key}` : ''}" style="grid-column: ${n === total ? `${gridColumn(n) - (later.length ? 5 : 3)} / ${gridColumn(n) + 1}` : `${gridColumn(n)} / span 4`}">${n}</span>`).join('');
+  const band = later.length ? `<div class="${gridClass(c)} roster-axis volume-band" aria-hidden="true"><span class="grid-label"></span>${later.map(v =>
+    `<span class="band ${v.key}" style="grid-column: ${gridColumn(v.firstDay)} / ${gridColumn(Math.min(v.lastDay, total)) + 1}"><span class="band-long">${v.name}</span><span class="band-short">${v.short}</span></span>`).join('')}</div>` : '';
+  const laterLegend = later.map(v => `<span class="legend-item"><span class="cell ${stars ? 'coming' : 'on'} ${v.key}" aria-hidden="true"></span>${stars ? '' : `<span class="cell late ${v.key}" aria-hidden="true"></span>`} ${v.name}, Days ${v.firstDay} to ${Math.min(v.lastDay, total)}</span>`).join('');
+  const colour = { v3: 'blue', v4: 'plum' };
+  const laterKey = later.map(v => `, ${v.name} (Days ${v.firstDay} to ${Math.min(v.lastDay, total)}) in ${colour[v.key]}`).join('');
   const words = stars ? (own ? MY_STAR_WORDS : STAR_WORDS) : CELL_WORDS;
   const starNote = own ? ' Stars are the ones you gave, on texts you have finished.' : ' Stars show only on texts you have finished yourself: the same ratings you see under each text.';
   const legend = stars
     ? `<span class="legend-item legend-scale">0 ${['s0', 's1', 's2', 's3', 's4', 's5'].map(k => `<span class="cell ${k}" aria-hidden="true"></span>`).join('')} 5 stars</span>${(own ? ['none', 'coming'] : ['none', 'locked', 'coming']).map(k =>
       `<span class="legend-item"><span class="cell ${k}" aria-hidden="true"></span> ${words[k]}</span>`).join('')}`
     : ['on', 'late', 'none', 'coming'].map(k => `<span class="legend-item"><span class="cell ${k}" aria-hidden="true"></span> ${words[k]}</span>`).join('');
-  return `<p class="org-legend roster-legend">${legend}${v3Legend}</p>
-    <p class="fine-print roster-key">One column per day, Day 1 to ${total}${v3 ? `, ${VOLUME_THREE.name} (Days ${VOLUME_THREE.firstDay} to ${total}) in blue` : ''}. Rows: P poem, S story, E essay.${c.currentDay >= 1 && c.currentDay <= total ? ` Today is Day ${idNumber(c.currentDay)}.` : ''}${stars ? starNote : ''}</p>
+  return `<p class="org-legend roster-legend">${legend}${laterLegend}</p>
+    <p class="fine-print roster-key">One column per day, Day 1 to ${total}${laterKey}. Rows: P poem, S story, E essay.${c.currentDay >= 1 && c.currentDay <= total ? ` Today is Day ${idNumber(c.currentDay)}.` : ''}${stars ? starNote : ''}</p>
     ${band}<div class="${gridClass(c)} roster-axis" aria-hidden="true"><span class="grid-label"></span>${ticks}</div>`;
 }
 
