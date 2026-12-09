@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseFeed, parseChapters, matchChapters, patternFrom, podcastRecord, episodeFor, chapterAt, clock, seconds } from '../client/podcast.mjs';
+import { parseFeed, parseChapters, matchChapters, patternFrom, podcastRecord, episodeFor, chapterAt, clock, seconds, mergePodcast } from '../client/podcast.mjs';
 
 // The feed host's shape, with a made-up host and token.
 const base = 'https://podcast.example/f/TOKEN';
@@ -58,4 +58,22 @@ test('a day plays its synced episode, a pattern guess to be confirmed, or nothin
   assert.equal(episodeFor(null, 1), null);
   assert.equal(episodeFor({ episodes: [{ day: 1, url: 'javascript:alert(1)' }] }, 1), null);
   assert.equal(chapterAt(six, 10), null); assert.equal(chapterAt(six, 70), 'S25'); assert.equal(chapterAt(six, 3040), null);
+});
+
+test('a new feed adds missing days and never replaces a stored one', () => {
+  const stored = { feed: 'https://old.example/f/T/feed.xml', pattern: 'https://old.example/f/T/episodes/daily-dose-day-{NN}.mp3', syncedAt: '2026-11-01T00:00:00.000Z',
+    episodes: [{ day: 74, url: 'https://old.example/f/T/episodes/daily-dose-day-74.mp3', duration: 3000, chapters: [{ work: 'P74', at: 19 }], closing: 2990 },
+      { day: 75, url: 'https://old.example/f/T/episodes/daily-dose-day-75.mp3', duration: 3100, chapters: [{ work: 'P75', at: 20 }] }] };
+  const before = JSON.stringify(stored);
+  const fresh = { feed: 'https://new.example/s/feed.xml', pattern: 'https://new.example/s/day-{NN}.mp3', syncedAt: '2026-12-10T00:00:00.000Z',
+    episodes: [{ day: 76, url: 'https://new.example/s/day-76.mp3', duration: 2700, chapters: [{ work: 'P76', at: 0 }] },
+      { day: 75, url: 'https://new.example/s/day-75.mp3', duration: 1, chapters: [] }] };
+  const { record, kept, added, ignored } = mergePodcast(stored, fresh);
+  assert.deepEqual(kept, [74, 75]); assert.deepEqual(added, [76]); assert.deepEqual(ignored, [75]);
+  assert.equal(JSON.stringify(record.episodes.slice(0, 2)), JSON.stringify(stored.episodes));
+  assert.equal(JSON.stringify(stored), before);
+  assert.equal(record.feed, fresh.feed); assert.equal(record.pattern, fresh.pattern);
+  assert.equal(episodeFor(record, 75).url, stored.episodes[1].url);
+  assert.equal(episodeFor(record, 77).url, 'https://new.example/s/day-77.mp3');
+  assert.deepEqual(mergePodcast(null, fresh).added, [75, 76]);
 });

@@ -118,3 +118,21 @@ export function chapterAt(episode, t) {
   for (const c of episode.chapters) if (t + 0.25 >= c.at) current = c.work;
   return current;
 }
+
+// A new feed on top of the stored record (Sami, 10.12.2026): a day already
+// stored is never replaced, it keeps its original audio address, chapters and
+// duration exactly as stored, even when the new feed also has it. Only days
+// missing from the stored record come from the new feed. `feed` and `pattern`
+// become the new feed's, so days after the last sync resolve on the new host.
+export function mergePodcast(stored, fresh) {
+  const old = stored?.episodes || [];
+  const have = new Set(old.map(e => e.day));
+  const added = fresh.episodes.filter(e => !have.has(e.day)).sort((a, b) => a.day - b.day);
+  const { pattern: _drop, ...rest } = stored || {};
+  return {
+    record: { ...rest, feed: fresh.feed, ...(fresh.pattern ? { pattern: fresh.pattern } : {}),
+      episodes: [...old, ...added].sort((a, b) => a.day - b.day), syncedAt: fresh.syncedAt },
+    kept: old.map(e => e.day), added: added.map(e => e.day),
+    ignored: fresh.episodes.filter(e => have.has(e.day)).map(e => e.day),
+  };
+}
