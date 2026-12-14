@@ -6,7 +6,7 @@ import { createFirestoreBackend } from './firestore.mjs';
 import { ratingControl, sharedRatings } from './ratings.mjs';
 import { addDays } from './calendar.mjs';
 import { ratingSummary } from '../server/domain.mjs';
-import { episodeFor, chapterAt, clock } from './podcast.mjs';
+import { episodeFor, chapterAt, clock, SPEEDS, SPEED_KEY, speedOf, speedLabel } from './podcast.mjs';
 import { reactionBar, setReaction, newReactions, meMarker } from './reactions.mjs';
 import { rankOrder, rankScores, starChanges, rankLine, rankItem } from './ranking.mjs';
 import { descriptionHtml } from './description.mjs';
@@ -1770,7 +1770,7 @@ document.addEventListener('keydown', event => {
 // The feed and audio addresses are private: they come from the programme
 // document (members only), never from this public bundle.
 const probes = new Map();
-const player = { el: null, audio: null, episode: null, work: undefined, paused: true };
+const player = { el: null, audio: null, episode: null, work: undefined, paused: true, speed: 1 };
 const podcastEpisode = day => episodeFor(state.feed?.podcast, day);
 // A day's episode shows only once it is known to exist: synced, or confirmed
 // by the browser loading the file's metadata. A missing file shows nothing.
@@ -1826,10 +1826,19 @@ function ensurePlayer() {
   if (player.el) return;
   const el = document.createElement('section');
   el.className = 'player'; el.hidden = true; el.setAttribute('aria-label', 'Reading aloud');
-  el.innerHTML = '<div class="player-row"><p class="player-now" aria-live="polite"></p><button type="button" class="text-button player-close" data-player-close>Close</button></div><audio controls preload="none"></audio>';
+  const speed = speedOf(store.get(SPEED_KEY));
+  el.innerHTML = `<div class="player-row"><p class="player-now" aria-live="polite"></p><select class="player-speed" data-player-speed aria-label="Playback speed">${SPEEDS.map(s => `<option value="${s}"${s === speed ? ' selected' : ''}>${speedLabel(s)}</option>`).join('')}</select><button type="button" class="text-button player-close" data-player-close>Close</button></div><audio controls preload="none"></audio>`;
   document.body.append(el);
   const audio = el.querySelector('audio');
-  Object.assign(player, { el, audio });
+  Object.assign(player, { el, audio, speed });
+  applySpeed();
+  // A new src resets the rate in some browsers, so set it again whenever a file loads or plays.
+  for (const type of ['loadedmetadata', 'play']) audio.addEventListener(type, applySpeed);
+  el.querySelector('[data-player-speed]').addEventListener('change', event => {
+    player.speed = speedOf(event.target.value);
+    store.set(SPEED_KEY, String(player.speed));
+    applySpeed();
+  });
   const sync = () => {
     const work = chapterAt(player.episode, audio.currentTime);
     if (work === player.work && audio.paused === player.paused) return;
@@ -1838,6 +1847,16 @@ function ensurePlayer() {
   };
   for (const type of ['play', 'pause', 'ended', 'seeked', 'timeupdate']) audio.addEventListener(type, sync);
   audio.addEventListener('error', () => { if (player.episode) notify('The reading could not be played. Try again later.', true); });
+}
+
+// The chosen speed, kept per device (localStorage), at the same pitch.
+function applySpeed() {
+  const { audio, speed } = player;
+  if (!audio) return;
+  audio.defaultPlaybackRate = speed;
+  if (audio.playbackRate !== speed) audio.playbackRate = speed;
+  audio.preservesPitch = true;
+  if ('webkitPreservesPitch' in audio) audio.webkitPreservesPitch = true;
 }
 
 function listen(day, workId) {
@@ -1851,8 +1870,9 @@ function listen(day, workId) {
     return;
   }
   if (!loaded(ep)) { player.episode = ep; player.work = undefined; audio.src = ep.url; }
-  const seek = () => { if (at != null) audio.currentTime = at; };
+  const seek = () => { if (at != null) audio.currentTime = at; applySpeed(); };
   if (audio.readyState >= 1) seek(); else audio.addEventListener('loadedmetadata', seek, { once: true });
+  applySpeed();
   player.el.hidden = false;
   document.documentElement.classList.add('has-player');
   audio.play().catch(error => { if (error.name !== 'AbortError') notify('The reading could not be played. Try again later.', true); });

@@ -136,3 +136,13 @@ export function mergePodcast(stored, fresh) {
     ignored: fresh.episodes.filter(e => have.has(e.day)).map(e => e.day),
   };
 }
+
+// Playback speed (Sami, 14.12.2026): a choice on the player from 0.75x to 3x,
+// kept per device. Anything stored that is not one of these plays at 1x.
+export const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+export const SPEED_KEY = 'daily-dose-speed';
+export const speedOf = value => {
+  const n = Number(value);
+  return value != null && value !== '' && SPEEDS.includes(n) ? n : 1;
+};
+export const speedLabel = speed => `${speed}×`;

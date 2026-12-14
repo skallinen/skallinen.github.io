@@ -803,3 +803,21 @@ after; desert-island once the same (58 ok before, 57 then). Four further runs of
 the live data did not arrive within 180 s after the slow reload in
 first-paint (as once on dd-first-paint, cause not found); it arrived in
 20 to 22 s in the four runs since.
+
+## Playback speed check
+
+`testbed/check-speed.mjs` checks the podcast player's speed choice at 390 px
+with touch (`CHECK_WIDTH` to change), against a freshly started bed (podcast
+seeded): Mikko plays Day 1, the player opens at 1x with the choices 0.75x to
+3x; 2.5x sets the audio's rate with the pitch kept and is stored on the
+device; a chapter jump and Day 2 (a new file) keep it; 3x survives a reload.
+It writes only to the browser, so a rerun needs no reset.
+
+```sh
+CHROME=$(readlink -f $(command -v google-chrome-stable)) node testbed/check-speed.mjs   # CHECK_SHOTS=dir keeps screenshots
+```
+
+2026-12-14, playback speed: `check-speed.mjs` green (11 ok); unit tests 82
+of 82 (1 new, for the speed list). `e2e/` (the old
+Node demo server) fails at "Enter demo", before any player code is
+reached.

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseFeed, parseChapters, matchChapters, patternFrom, podcastRecord, episodeFor, chapterAt, clock, seconds, mergePodcast } from '../client/podcast.mjs';
+import { parseFeed, parseChapters, matchChapters, patternFrom, podcastRecord, episodeFor, chapterAt, clock, seconds, mergePodcast, SPEEDS, speedOf, speedLabel } from '../client/podcast.mjs';
 
 // The feed host's shape, with a made-up host and token.
 const base = 'https://podcast.example/f/TOKEN';
@@ -76,4 +76,14 @@ test('a new feed adds missing days and never replaces a stored one', () => {
   assert.equal(episodeFor(record, 75).url, stored.episodes[1].url);
   assert.equal(episodeFor(record, 77).url, 'https://new.example/s/day-77.mp3');
   assert.deepEqual(mergePodcast(null, fresh).added, [75, 76]);
+});
+
+test('playback speeds run from 0.75x to 3x, and anything stored that is not one plays at 1x', () => {
+  assert.deepEqual(SPEEDS, [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3]);
+  assert.equal(speedOf('2.5'), 2.5);
+  assert.equal(speedOf('3'), 3);
+  assert.equal(speedOf('0.75'), 0.75);
+  for (const bad of [null, undefined, '', '0', '4', '1.1', 'fast', '-1']) assert.equal(speedOf(bad), 1);
+  assert.equal(speedLabel(1.25), '1.25×');
+  assert.equal(speedLabel(3), '3×');
 });

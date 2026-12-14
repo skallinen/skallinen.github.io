@@ -364,7 +364,10 @@ In the app: each day with an episode gets a Listen button, the length, and
 one button per text (Poem 0:20, Story 1:05, Essay 25:25). The reader's toolbar
 has Listen/Pause for that text. One `<audio>` element lives outside `#app` in a
 bar at the bottom, so re-renders never stop it; the card being read aloud is
-outlined. "Subscribe" under the progress lines copies the feed address
+outlined. The bar has a speed choice (0.75x, 1x, 1.25x, 1.5x, 1.75x, 2x,
+2.5x, 3x; a native select, so a phone shows its own picker) at the same pitch,
+kept per device in `localStorage` (`daily-dose-speed`) and set again on every
+new file, play and chapter jump (`testbed/check-speed.mjs`). "Subscribe" under the progress lines copies the feed address
 (Clipboard API, `execCommand('copy')` outside secure contexts, a prompt as the
 last resort); it is also a plain link, so long-press shows the address.
 Parsing and matching are tested in `test/podcast.test.mjs`.
