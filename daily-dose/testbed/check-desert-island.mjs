@@ -97,21 +97,13 @@ try {
   expect(await page.getByRole('button', { name: 'Undo last choice' }).isDisabled(), 'nothing to undo');
   const first = page.locator('.island-card').first();
   expect(await first.locator('.island-title').count() === 1 && await first.locator('.island-author').count() === 1 && /(Poem|Story|Essay) · Day 0[12]/.test(await first.locator('.genre').textContent()), 'a card shows type, day, title and author');
-  // The description sits behind an ⓘ: closed at first; a tap opens it and chooses nothing.
-  const info = first.locator('.island-info'), tip = first.locator('.island-tip');
-  expect(await info.count() === 1 && !await tip.isVisible(), 'the card has an ⓘ and its description is closed (the bed has descriptions)');
-  await info.click();
-  expect(await tip.isVisible() && await info.getAttribute('aria-expanded') === 'true', 'a tap on the ⓘ shows the description');
-  expect(/^0 choices/.test(await countText(page)) && key(...await pair(page)) === key(...p), 'and records no choice: still 0, same pair');
+  // The description is open on the card, outside the choose button: a tap on it chooses nothing.
+  const desc = first.locator('.island-desc');
+  expect(await first.locator('.island-info').count() === 0 && await desc.isVisible(), 'the card shows its description open, with no ⓘ (the bed has descriptions)');
+  expect(await first.locator('.island-origin').count() === 1, 'and its country and year');
+  await desc.click();
+  expect(/^0 choices/.test(await countText(page)) && key(...await pair(page)) === key(...p), 'a tap on the description records no choice: still 0, same pair');
   await shot(page, 'phone-description-open', false);
-  await page.locator('.island-question').click();
-  expect(!await tip.isVisible(), 'a tap elsewhere closes it');
-  await info.click(); await page.keyboard.press('Escape');
-  expect(!await tip.isVisible(), 'Escape closes it');
-  // (After a key press the focused ⓘ would show it by keyboard focus, as on My ranking: blur first.)
-  await page.locator('.island-question').click();
-  await info.click(); await info.click();
-  expect(!await tip.isVisible() && /^0 choices/.test(await countText(page)), 'a second tap closes it; still no choice');
   // How this works: closed until opened.
   const help = page.locator('details.island-help');
   expect(await help.count() === 1 && !await help.evaluate(d => d.open), '"How this works" is there, closed');
@@ -208,9 +200,7 @@ try {
   await desk.locator('.island-pair').waitFor({ timeout: 30000 });
   const boxes = await desk.locator('.island-card').evaluateAll(cs => cs.map(c => c.getBoundingClientRect().top));
   expect(Math.abs(boxes[0] - boxes[1]) < 2, 'on a desktop the two cards sit side by side');
-  const dInfo = desk.locator('.island-card').first().locator('.island-info');
-  await dInfo.hover();
-  expect(await desk.locator('.island-card').first().locator('.island-tip').isVisible(), 'on a desktop, pointing at the ⓘ shows the description');
+  expect(await desk.locator('.island-card').first().locator('.island-desc').isVisible(), 'on a desktop the description is open too');
   await shot(desk, 'desktop-game');
   await desk.mouse.move(5, 5);
   await desk.getByRole('button', { name: 'Results' }).click();

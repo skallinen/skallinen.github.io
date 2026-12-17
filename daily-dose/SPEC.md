@@ -165,12 +165,12 @@ and Family Agenda. Node/SQLite is retained only as a local demo/test harness.
 - Desert island, a ranking game for every member (not only organisers), opened
   from "Desert island" in the progress strip (address `#desert-island`), with
   "Back to readings". It shows two texts the member has checked off, side by
-  side (stacked on a phone): type, day, title and author. Each card has an
-  ⓘ button for the text's description, closed at first so the cards stay
-  compact, as on My ranking: hover or keyboard focus shows it on a desktop, a
-  tap opens and closes it on a phone (as do Escape, a tap elsewhere, another
-  ⓘ or a choice); the results list has the same ⓘ by each title. A tap on the
-  ⓘ never chooses: only the card's own button does.
+  side (stacked on a phone): type, day, title, author, country and year
+  ("United States · 1961", as the reader's byline). Each card shows the text's
+  description open below its button (Sami 17.12.2026: "keep the description
+  open"); it sits outside the button, so a tap on it never chooses: only the
+  card's own button does. The results list has an ⓘ by each title, as on My
+  ranking, and the country and year in brackets after the author.
   The question: "Which one would you take to a desert island?" A tap on a card
   chooses it; "Skip, I cannot decide" records nothing and shows another pair;
   "Undo last choice" takes the newest choice back and shows that pair again.

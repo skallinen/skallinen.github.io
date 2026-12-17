@@ -1201,7 +1201,7 @@ function islandContent() {
   } else {
     const [a, b] = islandPair(m);
     body = `<h2 class="island-question">Which one would you take to a desert island?</h2>
-      <div class="island-pair">${islandCard(currentWork(a), b, state.islandTip === a)}<span class="island-or" aria-hidden="true">or</span>${islandCard(currentWork(b), a, state.islandTip === b)}</div>
+      <div class="island-pair">${islandCard(currentWork(a), b)}<span class="island-or" aria-hidden="true">or</span>${islandCard(currentWork(b), a)}</div>
       <div class="rank-bar island-bar"><span class="island-count">${count}</span>${status}</div>
       <div class="island-actions"><button class="secondary" data-action="island-skip">Skip, I cannot decide</button><button class="secondary" data-action="island-undo" ${m.choices.length ? '' : 'disabled'}>Undo last choice</button></div>`;
   }

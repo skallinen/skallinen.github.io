@@ -164,21 +164,21 @@ test('fast enough for a full programme: 225 texts and 2000 choices', () => {
   assert.ok(t1 - t0 < 5000);
 });
 
-test('the ⓘ on a card is its own button outside the choose button: it shows the description and never chooses', () => {
-  const work = { id: 'P01', title: 'A <poem>', author: 'Someone', category: 'poem', day: 1, description: 'About birds.', mine: { status: 'done', rating: 2 } };
+test('a card shows country and year, and its description open outside the choose button, so reading never chooses', () => {
+  const work = { id: 'P01', title: 'A <poem>', author: 'Someone', country: 'Finland', year: 1958, category: 'poem', day: 1, description: 'About birds.', mine: { status: 'done', rating: 2 } };
   const html = islandCard(work, 'S02');
   const choose = /<button type="button" class="island-choose"[\s\S]*?<\/button>/.exec(html)[0];
   assert.match(choose, /data-island-pick="P01" data-island-other="S02"/);
-  assert.doesNotMatch(choose, /island-info|About birds/, 'the ⓘ and the description are not inside the choose button');
-  const info = /<button[^>]*class="island-info"[^>]*>/.exec(html)[0];
-  assert.doesNotMatch(info, /data-island-pick/);
-  assert.match(info, /data-island-tip="P01" aria-expanded="false"/);
-  assert.doesNotMatch(html, /tip-open/, 'closed by default');
-  assert.match(islandCard(work, 'S02', true), /island-card tip-open/);
+  assert.match(choose, /<span class="island-origin">Finland · 1958<\/span>/);
+  assert.doesNotMatch(choose, /About birds/, 'the description is not inside the choose button');
+  assert.match(html, /<p class="island-desc">About birds\.<\/p>/, 'the description is open');
+  assert.doesNotMatch(html, /island-info/, 'no ⓘ on a card');
   assert.match(html, /A &lt;poem&gt;/);
-  // Not checked off, or no description: no ⓘ at all.
-  assert.doesNotMatch(islandCard({ ...work, mine: { status: 'reading' } }, 'S02'), /island-info/);
-  assert.doesNotMatch(islandCard({ ...work, description: '' }, 'S02'), /island-info/);
+  // Not checked off, or no description: no description; no country or year: no origin line.
+  assert.doesNotMatch(islandCard({ ...work, mine: { status: 'reading' } }, 'S02'), /island-desc/);
+  assert.doesNotMatch(islandCard({ ...work, description: '' }, 'S02'), /island-desc/);
+  assert.doesNotMatch(islandCard({ ...work, country: '', year: null }, 'S02'), /island-origin/);
+  assert.match(islandRow(work, { place: 1, mean: 0, sd: 1, stars: 3, low: 1, high: 5, comparisons: 0, wins: 0 }), /Someone \(Finland · 1958\) · Poem, Day 01/);
   const row = islandRow(work, { place: 1, mean: 0.5, sd: 0.4, stars: 5, low: 4, high: 5, comparisons: 3, wins: 3 });
   assert.match(row, /data-island-tip="P01"/);
   assert.match(row, /your stars 2 ★/);

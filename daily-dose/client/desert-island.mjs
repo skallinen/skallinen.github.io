@@ -256,16 +256,23 @@ function info(work, open, where) {
   return `<button type="button" class="island-info" data-island-tip="${esc(work.id)}" aria-expanded="${open}" aria-describedby="${tip}" aria-label="About “${esc(work.title)}”"><span aria-hidden="true">ⓘ</span></button><span class="island-tip" role="tooltip" id="${tip}">${esc(work.description.trim())}</span>`;
 }
 
-// One of the two texts. The big button chooses it; the ⓘ beside it only
-// shows the description and never chooses. `work` has id, title, author,
-// category, day and, once checked off, its description.
-export function islandCard(work, other, open = false) {
-  return `<div class="island-card${open && showDescription(work) ? ' tip-open' : ''}" data-island-tipbox="${esc(work.id)}">
+// Where and when a text was written, as the reader's byline shows it
+// ("Finland · 1958"); empty when neither is known.
+const origin = work => [work.country, work.year]
+  .filter(v => v != null && String(v).trim() !== '').map(v => esc(String(v))).join(' · ');
+
+// One of the two texts. The big button chooses it; the description sits open
+// below it, outside the button, so reading it never chooses (Sami 17.12.2026:
+// "keep the description open"). `work` has id, title, author, category, day,
+// country, year and, once checked off, its description.
+export function islandCard(work, other) {
+  return `<div class="island-card">
     <button type="button" class="island-choose" data-island-pick="${esc(work.id)}" data-island-other="${esc(other)}">
       <span class="genre ${esc(work.category)}">${TYPE[work.category] || esc(work.category)} · ${day(work.day)}</span>
       <span class="island-title">${esc(work.title)}</span>
-      <span class="island-author">${esc(work.author)}</span>
-    </button>${info(work, open, 'card')}
+      <span class="island-author">${esc(work.author)}</span>${origin(work) ? `
+      <span class="island-origin">${origin(work)}</span>` : ''}
+    </button>${showDescription(work) ? `<p class="island-desc">${esc(work.description.trim())}</p>` : ''}
   </div>`;
 }
 
@@ -278,7 +285,7 @@ export function islandRow(work, r, open = false) {
   return `<li class="rank-item island-row${open && showDescription(work) ? ' tip-open' : ''}" data-island-id="${esc(work.id)}" data-island-tipbox="${esc(work.id)}">
     <span class="rank-position">${r.place}</span>
     <span class="rank-info"><span class="island-row-title"><span class="rank-title">${esc(work.title)}</span>${info(work, open, 'row')}</span>
-      <span class="rank-meta">${esc(work.author)} · ${TYPE[work.category] || esc(work.category)}, ${day(work.day)} · ${yours}</span>
+      <span class="rank-meta">${esc(work.author)}${origin(work) ? ` (${origin(work)})` : ''} · ${TYPE[work.category] || esc(work.category)}, ${day(work.day)} · ${yours}</span>
       <span class="rank-meta island-stats">likely ${starRange(r)} · strength ${r.mean >= 0 ? '+' : '−'}${Math.abs(r.mean).toFixed(2)} ± ${r.sd.toFixed(2)} · ${r.comparisons} ${r.comparisons === 1 ? 'choice' : 'choices'}, ${r.wins} won</span></span>
     <span class="rank-score island-stars score-${r.stars >= 4 ? 'high' : r.stars >= 3 ? 'mid' : 'low'}" aria-label="Suggested ${r.stars} stars, likely ${r.low} to ${r.high}"><span aria-hidden="true">★</span>${r.stars}</span>
   </li>`;
