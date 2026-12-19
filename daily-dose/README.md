@@ -367,7 +367,15 @@ bar at the bottom, so re-renders never stop it; the card being read aloud is
 outlined. The bar has a speed choice (0.75x, 1x, 1.25x, 1.5x, 1.75x, 2x,
 2.5x, 3x; a native select, so a phone shows its own picker) at the same pitch,
 kept per device in `localStorage` (`daily-dose-speed`) and set again on every
-new file, play and chapter jump (`testbed/check-speed.mjs`). "Subscribe" under the progress lines copies the feed address
+new file, play and chapter jump (`testbed/check-speed.mjs`).
+
+While a text is open (Read now) the same bar sits at the bottom of the reader,
+moved there and back in one step so the audio neither stops nor jumps. With
+nothing loaded it waits, silent, at the start of the open text, and goes away
+again if it was never played. Something already playing, or paused midway,
+stays as it is: the bar names it, and Listen in the toolbar starts the open
+text. A text that is not read aloud shows the bar only while something is
+playing (`testbed/check-reader-player.mjs`). "Subscribe" under the progress lines copies the feed address
 (Clipboard API, `execCommand('copy')` outside secure contexts, a prompt as the
 last resort); it is also a plain link, so long-press shows the address.
 Parsing and matching are tested in `test/podcast.test.mjs`.

@@ -539,8 +539,8 @@ async function signedIn(user, demoToken = null) {
     if (state.paint || !user) store.del(COPY_KEY);
     state.paint = null; outboxFor = null; heldOps = []; heldDrafts.clear(); state.unsent.clear(); state.conflicts.clear();
     if (reader.open) reader.close();
+    stopPlayer(); seatPlayer(document.body);
     reader.innerHTML = '';
-    stopPlayer();
     state.generation++; state.user = user; state.demoToken = demoToken; state.feed = null; state.organiser = null;
     state.drafts.clear(); state.ratingDrafts.clear(); state.sticky.clear(); state.openDetails.clear(); state.confirmUnread = null;
     queues.clear(); state.pending.clear(); state.undone.clear(); reacting.clear(); state.reactOpen = null;
@@ -1770,7 +1770,8 @@ document.addEventListener('keydown', event => {
 // The feed and audio addresses are private: they come from the programme
 // document (members only), never from this public bundle.
 const probes = new Map();
-const player = { el: null, audio: null, episode: null, work: undefined, paused: true, speed: 1 };
+// `cued`: loaded for the open text but never played (see readerPlayer).
+const player = { el: null, audio: null, episode: null, work: undefined, paused: true, speed: 1, cued: false };
 const podcastEpisode = day => episodeFor(state.feed?.podcast, day);
 // A day's episode shows only once it is known to exist: synced, or confirmed
 // by the browser loading the file's metadata. A missing file shows nothing.
@@ -1827,7 +1828,7 @@ function ensurePlayer() {
   const el = document.createElement('section');
   el.className = 'player'; el.hidden = true; el.setAttribute('aria-label', 'Reading aloud');
   const speed = speedOf(store.get(SPEED_KEY));
-  el.innerHTML = `<div class="player-row"><p class="player-now" aria-live="polite"></p><select class="player-speed" data-player-speed aria-label="Playback speed">${SPEEDS.map(s => `<option value="${s}"${s === speed ? ' selected' : ''}>${speedLabel(s)}</option>`).join('')}</select><button type="button" class="text-button player-close" data-player-close>Close</button></div><audio controls preload="none"></audio>`;
+  el.innerHTML = `<div class="player-row"><p class="player-now" aria-live="polite"></p><select class="player-speed" data-player-speed aria-label="Playback speed">${SPEEDS.map(s => `<option value="${s}"${s === speed ? ' selected' : ''}>${speedLabel(s)}</option>`).join('')}</select><button type="button" class="text-button player-close" data-player-close aria-label="Close player">Close</button></div><audio controls preload="none"></audio>`;
   document.body.append(el);
   const audio = el.querySelector('audio');
   Object.assign(player, { el, audio, speed });
@@ -1845,8 +1846,9 @@ function ensurePlayer() {
     player.work = work; player.paused = audio.paused;
     paintListen();
   };
+  audio.addEventListener('play', () => { if (player.cued) { player.cued = false; mediaInfo(player.episode.day); paintListen(); } });
   for (const type of ['play', 'pause', 'ended', 'seeked', 'timeupdate']) audio.addEventListener(type, sync);
-  audio.addEventListener('error', () => { if (player.episode) notify('The reading could not be played. Try again later.', true); });
+  audio.addEventListener('error', () => { if (player.cued) stopPlayer(); else if (player.episode) notify('The reading could not be played. Try again later.', true); });
 }
 
 // The chosen speed, kept per device (localStorage), at the same pitch.
@@ -1869,24 +1871,57 @@ function listen(day, workId) {
     if (audio.paused) audio.play().catch(() => {}); else audio.pause();
     return;
   }
+  loadEpisode(ep, at);
+  audio.play().catch(error => { if (error.name !== 'AbortError') notify('The reading could not be played. Try again later.', true); });
+  mediaInfo(day);
+  paintListen();
+}
+
+// Load a day's file if it is not the one loaded, go to `at`, show the bar.
+function loadEpisode(ep, at) {
+  const { audio } = player;
   if (!loaded(ep)) { player.episode = ep; player.work = undefined; audio.src = ep.url; }
-  const seek = () => { if (at != null) audio.currentTime = at; applySpeed(); };
+  const seek = () => { if (!loaded(ep)) return; if (at != null) audio.currentTime = at; applySpeed(); };
   if (audio.readyState >= 1) seek(); else audio.addEventListener('loadedmetadata', seek, { once: true });
   applySpeed();
   player.el.hidden = false;
   document.documentElement.classList.add('has-player');
-  audio.play().catch(error => { if (error.name !== 'AbortError') notify('The reading could not be played. Try again later.', true); });
-  if ('mediaSession' in navigator && globalThis.MediaMetadata) {
-    navigator.mediaSession.metadata = new MediaMetadata({ title: `Day ${idNumber(day)}`, artist: 'Daily Dose', album: state.feed?.club?.name || 'Daily Dose' });
-  }
-  paintListen();
+  seatPlayer(reader.open ? reader : document.body);
+}
+function mediaInfo(day) {
+  if (!('mediaSession' in navigator) || !globalThis.MediaMetadata) return;
+  navigator.mediaSession.metadata = new MediaMetadata({ title: `Day ${idNumber(day)}`, artist: 'Daily Dose', album: state.feed?.club?.name || 'Daily Dose' });
+}
+
+// The one bar sits at the bottom of the page, or inside the reader while a
+// text is open: everything outside a modal dialog is covered and cannot be
+// reached. Moving an element within the page in one step does not stop its audio.
+function seatPlayer(host) {
+  if (!player.el) return;
+  if (player.el.parentElement !== host) host.append(player.el);
+  reader.classList.toggle('has-player', host === reader && !player.el.hidden);
+}
+// A text was opened. What is playing carries on. With nothing loaded, the bar
+// waits at the start of this text, silent. A text that is not read aloud gets
+// the bar only while something is playing.
+function readerPlayer(work) {
+  const ep = availableEpisode(work.day), c = ep?.chapters.find(x => x.work === work.id);
+  if (c && (!player.episode || player.audio.ended)) {
+    ensurePlayer();
+    player.cued = true;
+    player.audio.preload = 'metadata';
+    loadEpisode(ep, c.at);
+    player.work = work.id;
+    paintListen();
+  } else if (player.episode && (c || !player.audio.paused)) seatPlayer(reader);
 }
 
 function stopPlayer() {
   if (!player.audio) return;
   player.audio.pause(); player.audio.removeAttribute('src'); player.audio.load();
-  Object.assign(player, { episode: null, work: undefined, paused: true });
+  Object.assign(player, { episode: null, work: undefined, paused: true, cued: false });
   player.el.hidden = true;
+  reader.classList.remove('has-player');
   document.documentElement.classList.remove('has-player');
   paintListen();
 }
@@ -1956,7 +1991,9 @@ function saveProgress(extra = {}) {
   const k = localKey('progress', readerId), old = store.json(k) || {};
   // Finished means the end of the text (the end-of-text action) came into view.
   const end = reader.querySelector('.reader-end')?.getBoundingClientRect();
-  const atEnd = !!end && end.height > 0 && end.top < reader.getBoundingClientRect().bottom;
+  // The player, when it is in the reader, covers the bottom edge.
+  const bottom = reader.classList.contains('has-player') ? player.el.getBoundingClientRect().top : reader.getBoundingClientRect().bottom;
+  const atEnd = !!end && end.height > 0 && end.top < bottom;
   const frac = readerFraction();
   store.set(k, JSON.stringify({ ...old, opened: true, top: reader.scrollTop, frac, finished: old.finished || atEnd, at: Date.now(), ...extra }));
   const bar = reader.querySelector('.reader-progress');
@@ -1973,6 +2010,7 @@ async function openReading(id, { push = true } = {}) {
   if (generation !== state.generation || clubId !== state.clubId) return;
   const done = currentWork(id)?.mine?.status === 'done';
   const minutes = plural(work.minutes, 'MINUTE', 'MINUTES');
+  seatPlayer(document.body);
   reader.innerHTML = `<div class="reader-toolbar"><span>${category[work.category]} · Day ${idNumber(work.day)}</span><div class="reader-tools">${readerListen(work)}<button class="nav-button" data-close>Close ×</button></div>
       <div class="reader-progress" role="progressbar" aria-label="How far you have read" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div></div>
     <div class="reader-inner"><p class="eyebrow">${category[work.category]} · ${minutes}</p><h2 id="reader-title">${esc(work.title)}</h2><p class="reader-byline">${esc(work.author)}<span>${esc(work.country)} · ${esc(work.year)}</span></p>
@@ -1989,6 +2027,7 @@ async function openReading(id, { push = true } = {}) {
     if (push) history.pushState({ reader: id }, '', location.href);
     else history.replaceState({ ...(history.state || {}), reader: id }, '', location.href);
   }
+  readerPlayer(work);
   // Continue where the reader left off; a text read to its end starts again from the top.
   const resume = progress && !progress.finished;
   const place = () => {
@@ -2004,6 +2043,8 @@ function readerClosed() {
   const id = readerId;
   readerId = null;
   document.documentElement.classList.remove('reader-open');
+  if (player.cued) stopPlayer();
+  seatPlayer(document.body);
   if (history.state?.reader) { ignorePop = true; history.back(); }
   if (toast.parentElement !== document.body) document.body.append(toast);
   if (state.view === 'feed' && id) {
@@ -2044,7 +2085,7 @@ async function run(event) {
   if (!state.user && state.paint && (button.dataset.read || button.dataset.nav === 'organiser' || button.dataset.action === 'refresh')) { notify('Still connecting. Try again in a moment.'); return; }
   if (button.dataset.read) return openReading(button.dataset.read);
   if (button.dataset.playDay) return listen(Number(button.dataset.playDay), button.dataset.playWork || null);
-  if (button.dataset.playerClose !== undefined) { stopPlayer(); return; }
+  if (button.dataset.playerClose !== undefined) { stopPlayer(); if (reader.open) reader.querySelector('button[data-reader-listen], [data-close]').focus({ preventScroll: true }); return; }
   if (button.dataset.news !== undefined) { showNews(); return; }
   if (button.dataset.islandPick) return chooseIsland(button.dataset.islandPick, button.dataset.islandOther);
   if (button.dataset.islandTip) { setIslandTip(state.islandTip === button.dataset.islandTip ? null : button.dataset.islandTip); return; }

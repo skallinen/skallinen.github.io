@@ -821,3 +821,25 @@ CHROME=$(readlink -f $(command -v google-chrome-stable)) node testbed/check-spee
 of 82 (1 new, for the speed list). `e2e/` (the old
 Node demo server) fails at "Enter demo", before any player code is
 reached.
+
+## Reader player check
+
+`testbed/check-reader-player.mjs` checks the podcast player inside the reader
+(Read now), muted, at 390 px with touch (`CHECK_WIDTH=1280` for a desktop),
+against a freshly started bed (podcast seeded): the bar waits silent at the
+start of the open text and is gone again if never played; play, pause and speed
+by pointer and by keyboard; out to the readings and in again with the audio
+running (same element, no pause or seek event, no drift); Day 5, without
+audio, shows no bar unless something is playing; the end of the text is clear
+of the bar; a reload while reading keeps the speed. It writes only Mikko's
+"opened" marks, so a rerun needs no reset.
+
+```sh
+CHROME=$(readlink -f $(command -v google-chrome-stable)) node testbed/check-reader-player.mjs   # CHECK_SHOTS=dir keeps screenshots
+```
+
+2026-12-19, player in the reader: `check-reader-player.mjs` green at 390 and
+1280 px (26 ok each); unit tests 82 of 82, rules suite 48 of 48, the other
+checks as before the change (`check-today-first.mjs` stops at its first step on
+the utm-arch VM with and without it: the first draw there already holds more
+than three days).

@@ -430,6 +430,10 @@ dialog.confirm p { font-size: 1.125rem; line-height: 1.55; margin: 0 0 1.25rem; 
 .player-row .player-now { flex: 1; }
 .player-speed { flex: none; width: auto; padding: .25rem .5rem; font-size: 1rem; font-variant-numeric: tabular-nums; }
 .player audio { display: block; width: 100%; height: 2.5rem; margin-top: .25rem; }
+/* In the reader: the last thing in its scroll area, kept at the bottom edge, so
+   the end of the text scrolls clear of it; on a short text it is pushed down. */
+#reader.has-player[open] { display: flex; flex-direction: column; scroll-padding-bottom: 7rem; }
+#reader > .player { position: sticky; z-index: 2; left: auto; transform: none; flex: none; width: 100%; margin-top: auto; border-width: 1px 0 0; border-radius: 0; }
 html.has-player body { padding-bottom: 7.5rem; }
 html.has-player #toast { bottom: calc(7.25rem + env(safe-area-inset-bottom)); }
 @media (max-width: 40rem) {
