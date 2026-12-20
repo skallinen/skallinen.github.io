@@ -506,7 +506,9 @@ Going live, in this order. Steps 2 and 3 on the Mac, in this branch's
 
 1. Texts, in `~/common/projects/daily-dose` (on the VM): `bin/export-volume-5.sh`
    (or `--days 101-109`). It refuses a day without text, description or a
-   passed proofreading, and backs up `descriptions.json` before adding to it.
+   passed proofreading; a pass with a doubt added needs Sami's answer and then
+   `--accept 103-story`. It backs up `descriptions.json` before adding to it.
+   `--trial DIR` makes the same export for a dry run only.
    Between this and step 3 `scripts/sync-descriptions.mjs` refuses to run (it
    finds descriptions of texts not stored yet).
 2. Rules. Backup taken 20.12.2026 (live ruleset 4d9da14f, which holds the
@@ -518,7 +520,7 @@ Going live, in this order. Steps 2 and 3 on the Mac, in this branch's
    with `--apply`. If the live rules changed since, it stops: take a new backup.
 3. Seed: `node scripts/seed-volume-five.mjs` (dry run), then `--apply`, before
    Day 101 (4.1.2027 00:00 Helsinki). Dry runs of 20.12. against the live
-   programme with a stand-in export: 151 writes for all 25 days, 55 for Days
+   programme with the real texts (a trial export): 151 writes for all 25 days, 55 for Days
    101 to 109, nothing old written.
 4. Push the client: `git push origin daily-dose-volume-5:master` (a
    fast-forward from c48dca0; `app.js?v=volume-five-1`).
