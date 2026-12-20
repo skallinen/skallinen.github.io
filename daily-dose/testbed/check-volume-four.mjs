@@ -3,8 +3,8 @@
 //   node testbed/check-volume-four.mjs          # CHECK_SHOTS=dir keeps screenshots
 // Priya, who has finished all 231 texts of Days 1 to 77 (seed-finished), signs
 // in at phone width: the seal reads DAY 78 OF 100 in plum, her grid has 300
-// cells after two narrow gaps, with a blue "Volume Three" and a plum "Volume
-// Four" band, and the page does not scroll sideways. She checks off today's
+// cells with three narrow gaps between four volumes, each under a band in its
+// colour, and the page does not scroll sideways. She checks off today's
 // poem, her 232nd text: the completion record passes the rules only with the
 // 300 cap (it was 225). Aino's organiser roster draws the same columns at
 // desktop width. Exit 1 on the first failure or a console error.
@@ -48,12 +48,12 @@ try {
   expect(await seal.evaluate(e => e.classList.contains('v4')) && /78/.test(await seal.textContent()), 'the day seal is Day 78, drawn in the Volume Four colour');
   await priya.waitForTimeout(1500);
   const grid = priya.locator('.my-grid .roster-grid:not(.roster-axis)');
-  expect(await grid.evaluate(e => e.classList.contains('with-v3') && e.classList.contains('with-v4')), 'her grid has both volume gaps');
+  expect(await grid.evaluate(e => ['with-v1', 'with-v2', 'with-v3', 'with-v4'].every(k => e.classList.contains(k))), 'her grid holds Volumes One to Four');
   expect(await grid.locator('.cell').count() === 300, 'her grid has 300 cells (100 days of three)');
-  expect(await grid.locator('.cell.v4').count() === 75 && await grid.locator('.cell.v3').count() === 75, '75 cells are Volume Three, 75 Volume Four');
-  expect(await grid.locator('.volume-gap').count() === 6, 'two gaps on each of the three rows');
+  expect((await Promise.all([1, 2, 3, 4].map(n => grid.locator(`.cell.v${n}`).count()))).every(n => n === 75), '75 cells in each of the four volumes');
+  expect(await grid.locator('.volume-gap').count() === 9, 'three gaps on each of the three rows');
   const bands = await priya.locator('.my-grid .volume-band .band').evaluateAll(els => els.map(e => e.innerText.trim()));
-  expect(bands.join('|') === 'Vol. 3|Vol. 4', `bands at phone width: ${bands.join(', ')}`);
+  expect(bands.join('|') === 'Vol. 1|Vol. 2|Vol. 3|Vol. 4', `bands at phone width: ${bands.join(', ')}`);
   expect(/Volume Four \(Days 76 to 100\) in plum/.test(await priya.locator('.my-grid .roster-key').textContent()), 'the key names Volume Four in plum');
   expect(await priya.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no sideways scroll at 360 px');
   const ticks = await priya.locator('.my-grid .roster-axis:not(.volume-band) .tick').evaluateAll(els => els.map(e => { const r = e.getBoundingClientRange ? null : e.getBoundingClientRect(); const range = document.createRange(); range.selectNodeContents(e); const t = range.getBoundingClientRect(); return { n: e.textContent, left: t.left, right: t.right }; }));
@@ -80,7 +80,7 @@ try {
   const rows = aino.locator('.roster .roster-grid.with-v4:not(.roster-axis)');
   expect(await rows.count() >= 5, `the roster draws ${await rows.count()} member grids with Volume Four`);
   const desk = await aino.locator('.volume-band .band').first().locator('..').locator('.band').evaluateAll(els => els.map(e => e.innerText.trim()));
-  expect(desk.join('|') === 'Volume Three|Volume Four', `bands at desktop width: ${desk.join(', ')}`);
+  expect(desk.join('|') === 'Volume One|Volume Two|Volume Three|Volume Four', `bands at desktop width: ${desk.join(', ')}`);
   await aino.waitForTimeout(1500);
   await shot(aino.locator('.roster').first(), 'aino-roster-1200');
   if (errors.length) throw new Error(`Console errors:\n${errors.join('\n')}`);

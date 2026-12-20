@@ -56,7 +56,7 @@ try {
   await sw.getByRole('button', { name: 'Stars' }).click();
   expect(await sw.locator('[aria-pressed="true"]').textContent() === 'Stars', 'switch now on Stars');
   const row = name => page.locator('.roster li').filter({ hasText: name });
-  const cellKind = async (name, rowIndex, day) => (await row(name).locator('.roster-grid .cell').nth(rowIndex * 50 + day - 1).getAttribute('class')).replace('cell ', '');
+  const cellKind = async (name, rowIndex, day) => (await row(name).locator('.roster-grid .cell').nth(rowIndex * 50 + day - 1).getAttribute('class')).split(' ')[1];
   expect(await cellKind('Aino Lehtola', 0, 1) === 's3', 'Aino, Day 1 poem: s3 (her own 3 stars)');
   for (const name of ['Grace Okafor', 'Oskar Nyström']) {
     const k = await cellKind(name, 0, 1);

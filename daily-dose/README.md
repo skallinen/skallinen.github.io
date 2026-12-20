@@ -445,6 +445,18 @@ remain in the private editorial workspace's ignored `data/` directory.
   `webapp/data/volume-5.json` (`bin/export-volume-5.sh` in the editorial
   workspace) and `descriptions.json`. Test bed: `VOLUME5=...`, see TESTBED.md.
 
+### The volumes in the grids
+
+`VOLUMES` in `client/volumes.mjs` is the one list the day seal, the grids, the
+axis and the legend are drawn from: Volume One is Days 1 to 25, Volume Two Days 26
+to 50, and so on. A narrow gap stands before Days 26, 51, 76 and 101, and a
+programme shows only the volumes it reaches. Volume One keeps the original colours
+(green cells, rust seal, grey axis numbers); Volume Two is ochre (`--v2` in
+`public/style.css`). Until 20.12.2026 Days 1 to 50 were drawn as one block without
+a name. Client only: no rules, seed or stored data change. Going live: `git push
+origin daily-dose-volumes-1-2:master` (a fast-forward from 9175663;
+`app.js?v=volumes-1-2-1`). Rolling back: push a revert of the branch's commits.
+
 ### Volume Three
 
 The client takes the programme's length from `boundaries` (`client/volumes.mjs`),

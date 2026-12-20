@@ -12,7 +12,7 @@ import { rankOrder, rankScores, starChanges, rankLine, rankItem } from './rankin
 import { descriptionHtml } from './description.mjs';
 import { results, nextPair, pairKey, addChoice, validChoice, drawSeed, islandCard, islandRow } from './desert-island.mjs';
 import { startDrag, step } from './drag.mjs';
-import { LATER_VOLUMES, volumeOf } from './volumes.mjs';
+import { volumeOf, volumesIn, startsAfterGap, gridColumn, gridTracks } from './volumes.mjs';
 import { COPY_KEY, paintCopy, usableCopy, OUTBOX_ACTIONS, outboxEntries, notConnected, retryDelay } from './outbox.mjs';
 // The server clock as last measured, kept for a page that starts offline (SPEC.md, "Counted when it was done").
 const CLOCK_KEY = 'daily-dose-clock';
@@ -890,16 +890,12 @@ const gridSwitch = (attr, stars) => `<div class="filters roster-switch" role="gr
 // One member's grid, shared by the organiser's roster and the member's own page:
 // `days` are the released days, `kindOf` gives a released text's cell kind. The
 // tooltip names the text and its author. One column per programme day (50, 75
-// once Volume Three is stored, 100 once Volume Four is, 125 once Volume Five is);
-// Volume Three's columns are drawn in blue, Volume Four's in plum, Volume Five's in teal.
+// once Volume Three is stored, 100 once Volume Four is, 125 once Volume Five is),
+// each volume's columns in its own colour (client/volumes.mjs) after a narrow gap.
 const gridDays = c => c.totalDays ?? 50;
-// The later volumes the programme has reached, in order.
-const shownVolumes = c => LATER_VOLUMES.filter(v => gridDays(c) >= v.firstDay);
-// Before each later volume a narrow empty track parts it from the day before
-// (style.css .with-v3, .with-v4, .with-v5), so a day's grid column is one further on per
-// volume start at or before it.
-const gridClass = c => `roster-grid${shownVolumes(c).map(v => ` with-${v.key}`).join('')}`;
-const gridColumn = n => n + 1 + LATER_VOLUMES.filter(v => n >= v.firstDay).length;
+// A grid's class says which volumes it holds (with-v1, with-v2 ...), its style
+// gives the columns and the gaps between the volumes.
+const gridAttrs = (c, extra = '') => `class="roster-grid${volumesIn(gridDays(c)).map(v => ` with-${v.key}`).join('')}${extra}" style="grid-template-columns: ${gridTracks(gridDays(c))}"`;
 function gridCells(c, days, kindOf) {
   const byDay = new Map(days.map(d => [d.number, d]));
   return GRID_ROWS.map(([cat]) => Array.from({ length: gridDays(c) }, (_, i) => {
@@ -914,8 +910,8 @@ function progressGrid(c, days, kindOf, label, words = CELL_WORDS) {
   const rows = gridCells(c, days, kindOf);
   const count = kind => rows.flat().filter(x => x.kind === kind).length;
   const summary = Object.keys(words).filter(k => count(k)).map(k => `${count(k)} ${words[k]}`).join(', ');
-  const gap = n => LATER_VOLUMES.some(v => v.firstDay === n) ? '<span class="volume-gap" aria-hidden="true"></span>' : '';
-  return `<div class="${gridClass(c)}" role="img" aria-label="${esc(label)}, texts by day: ${summary}">${rows.map((row, i) =>
+  const gap = n => startsAfterGap(n) ? '<span class="volume-gap" aria-hidden="true"></span>' : '';
+  return `<div ${gridAttrs(c)} role="img" aria-label="${esc(label)}, texts by day: ${summary}">${rows.map((row, i) =>
     `<span class="grid-label" aria-hidden="true">${GRID_ROWS[i][1]}</span>${row.map(x =>
       `${gap(x.n)}<span class="cell ${x.kind}${volumeOf(x.n) ? ` ${volumeOf(x.n).key}` : ''}" title="Day ${idNumber(x.n)}${volumeOf(x.n) ? ` (${volumeOf(x.n).name})` : ''}, ${dateLabel(addDays(c.startDate, x.n - 1))}, ${category[x.cat]}${x.work ? `, “${esc(x.work.title)}”${x.work.author ? ` by ${esc(x.work.author)}` : ''}` : ''}: ${words[x.kind]}"></span>`).join('')}`).join('')}</div>`;
 }
@@ -934,28 +930,30 @@ function myGrid(feed) {
   return `<div class="my-grid">${gridSwitch('my-grid-view', stars)}${rosterLegend(feed.campaign, stars, true)}${grid}</div>`;
 }
 // The day axis (1, 10, 20 ... 50, or to 75, 100 or 125; every 20 past 100) sits once above the roster,
-// on the same columns; above it a band in each later volume's colour names its
-// days (Volume Three blue, 51 to 75; Volume Four plum, 76 to 100; Volume Five teal, 101 to 125).
+// on the same columns; above it a band in each volume's colour names its days
+// (Volume One green, 1 to 25; Volume Two ochre, 26 to 50; Volume Three blue, 51 to
+// 75; Volume Four plum, 76 to 100; Volume Five teal, 101 to 125).
 // `own` is the member's own grid: their own stars, no locked cells.
 function rosterLegend(c, stars = false, own = false) {
-  const total = gridDays(c), later = shownVolumes(c);
+  const total = gridDays(c), volumes = volumesIn(total);
+  const daysOf = v => `Days ${v.firstDay} to ${Math.min(v.lastDay, total)}`;
   const step = total > 100 ? 20 : 10;
-  const marks = [1, ...Array.from({ length: Math.floor((total - 1) / step) }, (_, i) => (i + 1) * step).filter(n => n <= total - (later.length > 1 ? 15 : 10)), total];
-  const ticks = marks.map(n => `<span class="tick${n === total ? ' end' : ''}${volumeOf(n) ? ` ${volumeOf(n).key}` : ''}" style="grid-column: ${n === total ? `${gridColumn(n) - (later.length ? 5 : 3)} / ${gridColumn(n) + 1}` : `${gridColumn(n)} / span 4`}">${n}</span>`).join('');
-  const band = later.length ? `<div class="${gridClass(c)} roster-axis volume-band" aria-hidden="true"><span class="grid-label"></span>${later.map(v =>
-    `<span class="band ${v.key}" style="grid-column: ${gridColumn(v.firstDay)} / ${gridColumn(Math.min(v.lastDay, total)) + 1}"><span class="band-long">${v.name}</span><span class="band-short">${v.short}</span></span>`).join('')}</div>` : '';
-  const laterLegend = later.map(v => `<span class="legend-item"><span class="cell ${stars ? 'coming' : 'on'} ${v.key}" aria-hidden="true"></span>${stars ? '' : `<span class="cell late ${v.key}" aria-hidden="true"></span>`} ${v.name}, Days ${v.firstDay} to ${Math.min(v.lastDay, total)}</span>`).join('');
-  const colour = { v3: 'blue', v4: 'plum', v5: 'teal' };
-  const laterKey = later.map(v => `, ${v.name} (Days ${v.firstDay} to ${Math.min(v.lastDay, total)}) in ${colour[v.key]}`).join('');
+  const marks = [1, ...Array.from({ length: Math.floor((total - 1) / step) }, (_, i) => (i + 1) * step).filter(n => n <= total - (total > 75 ? 15 : 10)), total];
+  const ticks = marks.map(n => `<span class="tick${n === total ? ' end' : ''}${volumeOf(n) ? ` ${volumeOf(n).key}` : ''}" style="grid-column: ${n === total ? `${gridColumn(n) - (total > 50 ? 5 : 3)} / ${gridColumn(n) + 1}` : `${gridColumn(n)} / span 4`}">${n}</span>`).join('');
+  const band = `<div ${gridAttrs(c, ' roster-axis volume-band')} aria-hidden="true"><span class="grid-label"></span>${volumes.map(v =>
+    `<span class="band ${v.key}" style="grid-column: ${gridColumn(v.firstDay)} / ${gridColumn(Math.min(v.lastDay, total)) + 1}"><span class="band-long">${v.name}</span><span class="band-short">${v.short}</span></span>`).join('')}</div>`;
+  const volumeLegend = volumes.map(v => `<span class="legend-item"><span class="cell ${stars ? 'coming' : 'on'} ${v.key}" aria-hidden="true"></span>${stars ? '' : `<span class="cell late ${v.key}" aria-hidden="true"></span>`} ${v.name}, ${daysOf(v)}</span>`).join('');
+  // In the Stars view only the blank cells carry a volume's tint, so no colour is named.
+  const volumeKey = volumes.map(v => `, ${v.name} (${daysOf(v)})${stars ? '' : ` in ${v.colour}`}`).join('');
   const words = stars ? (own ? MY_STAR_WORDS : STAR_WORDS) : CELL_WORDS;
   const starNote = own ? ' Stars are the ones you gave, on texts you have finished.' : ' Stars show only on texts you have finished yourself: the same ratings you see under each text.';
   const legend = stars
     ? `<span class="legend-item legend-scale">0 ${['s0', 's1', 's2', 's3', 's4', 's5'].map(k => `<span class="cell ${k}" aria-hidden="true"></span>`).join('')} 5 stars</span>${(own ? ['none', 'coming'] : ['none', 'locked', 'coming']).map(k =>
       `<span class="legend-item"><span class="cell ${k}" aria-hidden="true"></span> ${words[k]}</span>`).join('')}`
     : ['on', 'late', 'none', 'coming'].map(k => `<span class="legend-item"><span class="cell ${k}" aria-hidden="true"></span> ${words[k]}</span>`).join('');
-  return `<p class="org-legend roster-legend">${legend}${laterLegend}</p>
-    <p class="fine-print roster-key">One column per day, Day 1 to ${total}${laterKey}. Rows: P poem, S story, E essay.${c.currentDay >= 1 && c.currentDay <= total ? ` Today is Day ${idNumber(c.currentDay)}.` : ''}${stars ? starNote : ''}</p>
-    ${band}<div class="${gridClass(c)} roster-axis" aria-hidden="true"><span class="grid-label"></span>${ticks}</div>`;
+  return `<p class="org-legend roster-legend">${legend}${volumeLegend}</p>
+    <p class="fine-print roster-key">One column per day, Day 1 to ${total}${volumeKey}. Rows: P poem, S story, E essay.${c.currentDay >= 1 && c.currentDay <= total ? ` Today is Day ${idNumber(c.currentDay)}.` : ''}${stars ? starNote : ''}</p>
+    ${band}<div ${gridAttrs(c, ' roster-axis')} aria-hidden="true"><span class="grid-label"></span>${ticks}</div>`;
 }
 
 function renderOrganiser() {

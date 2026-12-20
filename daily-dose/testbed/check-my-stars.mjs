@@ -50,7 +50,7 @@ try {
 
   const sw = page.locator('.my-grid .roster-switch');
   const cells = page.locator('.my-grid .roster-grid:not(.roster-axis) .cell');
-  const cellKind = async (rowIndex, day) => (await cells.nth(rowIndex * 50 + day - 1).getAttribute('class')).replace('cell ', '');
+  const cellKind = async (rowIndex, day) => (await cells.nth(rowIndex * 50 + day - 1).getAttribute('class')).split(' ')[1];
   expect(await sw.locator('[aria-pressed="true"]').textContent() === 'Checked off', 'own grid opens on Checked off');
   expect(['on', 'late'].includes(await cellKind(0, 1)), 'Day 1 poem is a checkmark cell');
   await shot(page, 'my-grid-checks');

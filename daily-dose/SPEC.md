@@ -97,10 +97,17 @@ and Family Agenda. Node/SQLite is retained only as a local demo/test harness.
   cleared by "Mark as unread"; rules accept only values equal to the owner's own
   private row, and only the owner and the organiser may read it. Members are told
   in "How it works" that the organiser can see who has checked texts off.
-  The roster shows each member as a grid, like GitHub contributions: 50 day
-  columns (Day 1 to 50; 75 once Volume Three is stored, Days 51 to 75 in slate blue under a "Volume Three" band; 100 once Volume Four is stored, Days 76 to 100 in plum under a "Volume Four" band; up to 125 once Volume Five is stored, Days 101 to 125 in teal under a "Volume Five" band), rows P (poem), S (story), E (essay). Dark green =
-  checked off on the day, light green = catch-up, white with an outline = not
-  checked off (a past day or today), grey = a coming day. Same checkmark times
+  The roster shows each member as a grid, like GitHub contributions: one column
+  per day (50; 75 once Volume Three is stored, 100 once Volume Four is, up to 125
+  once Volume Five is). Every volume is 25 days under a band with its name, parted
+  from the one before by a narrow gap, in its own colour: Volume One (Days 1 to
+  25) green, Volume Two (Days 26 to 50) ochre, Volume Three (Days 51 to 75) slate
+  blue, Volume Four (Days 76 to 100) plum, Volume Five (Days 101 to 125) teal. The
+  legend names each volume; the day seal takes its colour from Volume Two on.
+  Rows are P (poem), S (story), E (essay). In Volume One dark green = checked off
+  on the day, light green = catch-up, white with an outline = not checked off (a
+  past day or today), grey = a coming day; the other volumes have the same four
+  shades of their colour. Same checkmark times
   and the same on the day test as the rest of the page; the text "n of m
   checked off" stays beside the name.
   A switch above the roster, "Checked off" / "Stars", turns the same grid into

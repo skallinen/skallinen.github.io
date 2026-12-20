@@ -867,3 +867,23 @@ The same day with the real export and `DAY1_OFFSET=124` (today Day 125): all 75 
 open in the reader at 390 and 1200 px without leftover marks or sideways scroll; 14 of
 them looked at. One 409 in the console comes from opening texts in quick succession (the
 emulator refuses one of two simultaneous "reading" writes).
+
+## All volumes, at several programme lengths
+
+`testbed/check-volumes.mjs` cuts the bed's programme to 24, 25, 50, 75, 100, 109 and
+125 days in turn (those that still hold today) and measures the seal, the gaps, the
+bands, the axis, the legend and the key on the member's own grid and the organiser's
+roster, in both views.
+
+```sh
+VOLUME3=1 VOLUME4=1 VOLUME5=1 DAY1_OFFSET=20 scripts/testbed.sh start && node testbed/seed-finished.mjs
+node testbed/check-volumes.mjs          # CHECK_SHOTS=dir, LENGTHS=24,25, WIDTHS=320,360,1200
+scripts/testbed.sh stop
+```
+
+20.12.2026, on the Mac, at 320, 360 and 1200 px: 106 of 106 ok with today Day 21 (all
+seven lengths), and at 360 and 1200 px 31 of 31 on Day 25, 21 of 21 on Day 26 and 11
+of 11 on Day 86. `check-volume-four.mjs` and `check-volume-five.mjs` 16 of 16 each:
+they now expect three and four gaps per row (one more, before Day 26) and bands from
+Volume One on. `check-stars.mjs` and `check-my-stars.mjs` 14 of 14 each: a cell's kind
+is now followed by its volume in the class, also on Days 1 to 50. Unit tests 90 of 90.

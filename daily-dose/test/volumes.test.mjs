@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { programmeDays, volumeThree, volumeFour, volumeOf, MAX_TEXTS, VOLUME_THREE, VOLUME_FOUR, VOLUME_FIVE } from '../client/volumes.mjs';
+import { programmeDays, volumeOf, volumesIn, startsAfterGap, gridColumn, gridTracks, MAX_TEXTS, VOLUMES, VOLUME_ONE, VOLUME_TWO, VOLUME_THREE, VOLUME_FOUR, VOLUME_FIVE } from '../client/volumes.mjs';
 import { planVolumeThree } from '../scripts/volume-three.mjs';
 import { planVolumeFour } from '../scripts/volume-four.mjs';
 import { planVolumeFive, isStandIn, capsIn } from '../scripts/volume-five.mjs';
@@ -14,21 +14,57 @@ test('the programme length comes from its boundaries: 50 days, 75 with Volume Th
   assert.equal(programmeDays({ boundaries: new Array(101) }), 100);
   assert.equal(programmeDays({ boundaries: new Array(126) }), 125);
   assert.equal(programmeDays({}), 50);
-  assert.equal(volumeThree(50), false);
-  assert.equal(volumeThree(51), true);
-  assert.equal(volumeThree(75), true);
-  assert.equal(volumeThree(76), false);
-  assert.equal(volumeFour(75), false);
-  assert.equal(volumeFour(76), true);
-  assert.equal(volumeFour(101), false);
-  assert.equal(volumeOf(101), VOLUME_FIVE);
+});
+
+test('every day from 1 to 125 belongs to one of five volumes of 25 days, each with its own name, key and colour', () => {
+  assert.deepEqual(VOLUME_ONE, { name: 'Volume One', firstDay: 1, lastDay: 25, key: 'v1', short: 'Vol. 1', colour: 'green' });
+  assert.deepEqual(VOLUME_TWO, { name: 'Volume Two', firstDay: 26, lastDay: 50, key: 'v2', short: 'Vol. 2', colour: 'ochre' });
+  assert.deepEqual(VOLUME_THREE, { name: 'Volume Three', firstDay: 51, lastDay: 75, key: 'v3', short: 'Vol. 3', colour: 'blue' });
+  assert.deepEqual(VOLUME_FOUR, { name: 'Volume Four', firstDay: 76, lastDay: 100, key: 'v4', short: 'Vol. 4', colour: 'plum' });
+  assert.deepEqual(VOLUME_FIVE, { name: 'Volume Five', firstDay: 101, lastDay: 125, key: 'v5', short: 'Vol. 5', colour: 'teal' });
+  assert.deepEqual(VOLUMES, [VOLUME_ONE, VOLUME_TWO, VOLUME_THREE, VOLUME_FOUR, VOLUME_FIVE]);
+  for (let day = 1; day <= 125; day++) assert.equal(volumeOf(day), VOLUMES[Math.ceil(day / 25) - 1], `Day ${day}`);
+  assert.equal(volumeOf(0), null);
   assert.equal(volumeOf(126), null);
-  assert.equal(volumeOf(50), null);
-  assert.equal(volumeOf(60), VOLUME_THREE);
-  assert.equal(volumeOf(100), VOLUME_FOUR);
-  assert.deepEqual(VOLUME_THREE, { name: 'Volume Three', firstDay: 51, lastDay: 75, key: 'v3', short: 'Vol. 3' });
-  assert.deepEqual(VOLUME_FOUR, { name: 'Volume Four', firstDay: 76, lastDay: 100, key: 'v4', short: 'Vol. 4' });
-  assert.deepEqual(VOLUME_FIVE, { name: 'Volume Five', firstDay: 101, lastDay: 125, key: 'v5', short: 'Vol. 5' });
+  for (const key of ['name', 'key', 'short', 'colour']) assert.equal(new Set(VOLUMES.map(v => v[key])).size, 5);
+});
+
+test('a programme shows the volumes it reaches: one up to 25 days, two up to 50, five at 125', () => {
+  const keys = days => volumesIn(days).map(v => v.key).join(' ');
+  assert.equal(keys(1), 'v1');
+  assert.equal(keys(24), 'v1');
+  assert.equal(keys(25), 'v1');
+  assert.equal(keys(26), 'v1 v2');
+  assert.equal(keys(50), 'v1 v2');
+  assert.equal(keys(51), 'v1 v2 v3');
+  assert.equal(keys(100), 'v1 v2 v3 v4');
+  assert.equal(keys(109), 'v1 v2 v3 v4 v5');
+  assert.equal(keys(125), 'v1 v2 v3 v4 v5');
+});
+
+test('the grids have a narrow empty track between two volumes, none before Day 1, and one column per day', () => {
+  assert.deepEqual(Array.from({ length: 125 }, (_, i) => i + 1).filter(startsAfterGap), [26, 51, 76, 101]);
+  // Column 1 holds the row's letter; each gap moves the days after it one on.
+  assert.deepEqual([1, 25, 26, 50, 51, 75, 76, 100, 101, 125].map(gridColumn), [2, 26, 28, 52, 54, 78, 80, 104, 106, 130]);
+  const days = n => `repeat(${n}, minmax(0, 1fr))`;
+  assert.equal(gridTracks(24), `1.1rem ${days(24)}`);
+  assert.equal(gridTracks(25), `1.1rem ${days(25)}`);
+  assert.equal(gridTracks(50), `1.1rem ${days(25)} .25rem ${days(25)}`);
+  assert.equal(gridTracks(109), `1.1rem ${Array(4).fill(days(25)).join(' .25rem ')} .25rem ${days(9)}`);
+  // The tracks end exactly at the last day's column, so the next row starts on its own line.
+  const count = tracks => [...tracks.matchAll(/repeat\((\d+)|1\.1rem|\.25rem/g)].reduce((n, m) => n + Number(m[1] ?? 1), 0);
+  for (let total = 1; total <= 125; total++) assert.equal(count(gridTracks(total)), gridColumn(total), `${total} days`);
+});
+
+test('the style sheet gives each volume after the first its five shades and draws them everywhere', () => {
+  const css = readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
+  for (const { key } of VOLUMES.slice(1)) {
+    for (const shade of ['', '-late', '-none-edge', '-coming', '-locked']) assert.match(css, new RegExp(`--${key}${shade}: #[0-9a-f]{6};`));
+    for (const rule of ['.cell.on', '.cell.late', '.cell.none', '.cell.coming', '.cell.locked', '.roster-axis .tick', '.volume-band .band', '.day-seal'])
+      assert.ok(css.includes(`\n${rule}.${key} {`), `${rule}.${key}`);
+  }
+  // Volume One is the original: no shades of its own.
+  assert.doesNotMatch(css, /--v1|\.cell\.\w+\.v1 \{|\.day-seal\.v1/);
 });
 
 test('the rules cap completions, seen and rankings at the same 375 texts as the client', () => {
