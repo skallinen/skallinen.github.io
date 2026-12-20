@@ -35,7 +35,7 @@ read it, and accept a change only when it equals the owner's own private row
 after the write, so nobody can forge or hide another member's checkmark.
 Ratings, thoughts, drafts and reader progress stay in the private rows, which
 the organiser cannot read. The roster draws the same record as a grid per
-member (50 day columns, 75 with Volume Three, 100 with Volume Four, rows poem, story, essay; on the day, catch-up, not
+member (50 day columns, 75 with Volume Three, 100 with Volume Four, 125 with Volume Five, rows poem, story, essay; on the day, catch-up, not
 checked off, coming), built in the client from `days` and `checks`, so no
 extra reads. Each member also sees their own grid, same code and legend, in
 the progress strip at the top of the reading page, built from their own feed
@@ -440,6 +440,10 @@ remain in the private editorial workspace's ignored `data/` directory.
   `scripts/volume-plan.mjs` (`volume-three.mjs`, `volume-four.mjs` name the
   volume); the test bed uses it with `VOLUME3=1 VOLUME4=1`
   (`DAY1_OFFSET=77` makes today Day 78).
+- `scripts/seed-volume-five.mjs`: adds Volume Five (Days 101 to 125) the same
+  way, all at once or the next few days at a time (1 + 6 writes a day), from
+  `webapp/data/volume-5.json` (`bin/export-volume-5.sh` in the editorial
+  workspace) and `descriptions.json`. Test bed: `VOLUME5=...`, see TESTBED.md.
 
 ### Volume Three
 
@@ -481,6 +485,48 @@ Going live, from this branch on the Mac (`daily-dose/`), in this order:
 4. Rolling back: the client by pushing 69cb903; the rules by releasing
    d20dd008. The seed is create-only and has no undo script, but nobody can
    read the new texts before Day 76 opens.
+
+### Volume Five
+
+Days 101 to 125; Day 101 opens 4.1.2027 00:00 Helsinki, Day 125 closes at the
+midnight after 28.1.2027. Each day's texts are locked by the rules until that
+day's own midnight. Columns and seal are teal, after a third narrow gap, under
+a "Volume Five" band; past 100 days the axis is marked every 20. The welcome
+page says 125 days and 375 readings. The rules allow 375 texts in completions,
+seen and rankings (was 300): under the old rules a member who has checked off
+all 300 is refused the 301st, so the rules go first and the seed refuses
+`--apply` until they are live.
+
+The days can be stored in parts (101 to 109 first, say): the app then shows
+109 days, and the next run adds from Day 110. A gap is refused, and so is a day
+whose midnight has passed.
+
+Going live, in this order. Steps 2 and 3 on the Mac, in this branch's
+`daily-dose/`; steps 1 and 4 from the VM.
+
+1. Texts, in `~/common/projects/daily-dose` (on the VM): `bin/export-volume-5.sh`
+   (or `--days 101-109`). It refuses a day without text, description or a
+   passed proofreading, and backs up `descriptions.json` before adding to it.
+   Between this and step 3 `scripts/sync-descriptions.mjs` refuses to run (it
+   finds descriptions of texts not stored yet).
+2. Rules. Backup taken 20.12.2026 (live ruleset 4d9da14f, which holds the
+   fragment of master c48dca0 exactly once):
+   `~/common/projects/daily-dose/rules-backups/firestore-before-volume-five-2026-12-20.rules`
+   and `.fragment.rules`. Refresh the operator login (`npx -y
+   firebase-tools@15.23.0 projects:list`), then `node scripts/update-rules.mjs
+   <backup> <fragment>` (dry run, `validated: true`, run 20.12.) and the same
+   with `--apply`. If the live rules changed since, it stops: take a new backup.
+3. Seed: `node scripts/seed-volume-five.mjs` (dry run), then `--apply`, before
+   Day 101 (4.1.2027 00:00 Helsinki). Dry runs of 20.12. against the live
+   programme with a stand-in export: 151 writes for all 25 days, 55 for Days
+   101 to 109, nothing old written.
+4. Push the client: `git push origin daily-dose-volume-5:master` (a
+   fast-forward from c48dca0; `app.js?v=volume-five-1`).
+5. Rolling back: the client by pushing a revert of this branch's commits; the
+   rules with `node scripts/release-ruleset.mjs 4d9da14f-db4d-408f-8c0f-446290d3e2cf`
+   (dry run, then `--apply`), only before anyone has checked off a 301st text.
+   The seed is create-only and has no undo script, but nobody can read the new
+   texts before their day.
 - `scripts/backfill-read-uids.mjs`: stamps the response rows with their owner
   and club (`uid`, `club`) for the one query of "Fewer live connections", and
   holds its switch (`--enable`, `--disable`) and its undo (`--remove`). Dry run

@@ -252,7 +252,7 @@ input, select { border: 1.5px solid var(--line-strong); background: #fff; border
 .mark.none { border: 2px dashed #7a7466; }
 .roster li { background: none; font-size: 1rem; padding: .6rem 0 .7rem; }
 .roster .roster-count { font-size: .9375rem; color: var(--muted); }
-/* Roster as a contribution grid (like GitHub): 50 day columns (75 with Volume Three, 100 with Volume Four), rows P, S, E.
+/* Roster as a contribution grid (like GitHub): 50 day columns (75 with Volume Three, 100 with Volume Four, 125 with Volume Five), rows P, S, E.
    Columns share the width, so it fits a 360 px phone without sideways scroll;
    there the cells are thin bars, on a desktop near squares. Each state differs
    by more than hue: filled dark, filled light, outlined empty, flat grey. */
@@ -300,6 +300,18 @@ input, select { border: 1.5px solid var(--line-strong); background: #fff; border
 .volume-band .band.v4 { border-bottom-color: var(--v4); color: var(--v4); }
 .roster-legend .cell.v4 + .cell.v4 { margin-left: -.15rem; }
 .day-seal.v4 { color: var(--v4); border-color: var(--v4-late); }
+/* Volume Five (Days 101 to 125): the same four states in teal, after a third gap and under its own band. */
+:root { --v5: #14595a; --v5-late: #85bcba; --v5-none-edge: #75989a; --v5-coming: #d3e2e1; --v5-locked: #a2b8b8; }
+.cell.on.v5 { background: var(--v5); }
+.cell.late.v5 { background: var(--v5-late); }
+.cell.none.v5 { box-shadow: inset 0 0 0 1px var(--v5-none-edge); }
+.cell.coming.v5 { background: var(--v5-coming); }
+.cell.locked.v5 { background: var(--v5-locked); }
+.roster-grid.with-v3.with-v4.with-v5 { grid-template-columns: 1.1rem repeat(50, minmax(0, 1fr)) .25rem repeat(25, minmax(0, 1fr)) .25rem repeat(25, minmax(0, 1fr)) .25rem repeat(25, minmax(0, 1fr)); }
+.roster-axis .tick.v5 { color: var(--v5); }
+.volume-band .band.v5 { border-bottom-color: var(--v5); color: var(--v5); }
+.roster-legend .cell.v5 + .cell.v5 { margin-left: -.15rem; }
+.day-seal.v5 { color: var(--v5); border-color: var(--v5-late); }
 /* With two later volumes a band is 25 of 100 columns: on a phone it carries the short name. */
 .volume-band .band-short { display: none; }
 @media (max-width: 640px) { .with-v4.volume-band .band-long { display: none; } .with-v4.volume-band .band-short { display: inline; } }

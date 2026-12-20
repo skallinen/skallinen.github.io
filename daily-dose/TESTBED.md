@@ -843,3 +843,22 @@ CHROME=$(readlink -f $(command -v google-chrome-stable)) node testbed/check-read
 checks as before the change (`check-today-first.mjs` stops at its first step on
 the utm-arch VM with and without it: the first draw there already holds more
 than three days).
+
+## Volume Five
+
+`VOLUME5=FILE` (with `VOLUME3=1 VOLUME4=1`) adds the days an export holds, from Day
+101, with the plan of `scripts/seed-volume-five.mjs`; `DAY1_OFFSET=102` makes today Day
+103. `DESCRIPTIONS5=FILE` gives their descriptions when `descriptions.json` has none yet:
+`bin/export-volume-5.sh --stand-in DIR` in the editorial workspace makes both files.
+
+```sh
+export VOLUME3=1 VOLUME4=1 VOLUME5=DIR/volume-5.stand-in.json DESCRIPTIONS5=DIR/descriptions.stand-in.json DAY1_OFFSET=102
+bash scripts/testbed.sh start && node testbed/seed-finished.mjs
+VOLUME5_FILE=$VOLUME5 node testbed/check-volume-five.mjs          # CHECK_SHOTS=dir keeps screenshots
+bash scripts/testbed.sh stop
+```
+
+20.12.2026, on the Mac (JDK from `nix shell nixpkgs#jdk21_headless`), with a stand-in
+export: 16 of 16 ok with all 25 days and again with Days 101 to 109 only (OF 109, 327
+cells). Priya's 307th check off is stored, so the completion record passes the 375 cap.
+Unit tests 86 of 86, rules suite 48 of 48.

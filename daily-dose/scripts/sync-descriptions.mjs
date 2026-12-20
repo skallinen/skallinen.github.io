@@ -37,8 +37,9 @@ do {
   pageToken = page.nextPageToken || '';
 } while (pageToken);
 // 150 texts for Days 1 to 50, 225 once Volume Three (Days 51 to 75) is stored,
-// 300 once Volume Four (Days 76 to 100) is.
-if (![150, 225, 300].includes(works.length)) throw new Error(`Expected 150, 225 or 300 works, found ${works.length}.`);
+// 300 once Volume Four (Days 76 to 100) is, then three more for each day of
+// Volume Five (Days 101 to 125, stored a few days at a time) up to 375.
+if (![150, 225].includes(works.length) && !(works.length >= 300 && works.length <= 375 && works.length % 3 === 0)) throw new Error(`Expected 150, 225 or 300 to 375 works, found ${works.length}.`);
 
 const problems = descriptionProblems(descriptions, works.map(w => w.id));
 if (problems.length) throw new Error(`The descriptions file is not ready:\n${problems.join('\n')}`);

@@ -5,7 +5,8 @@ import { addDays } from '../server/domain.mjs';
 import { descriptionProblems } from '../client/description.mjs';
 
 // The plan for adding one later volume (client/volumes.mjs: Volume Three, Days
-// 51 to 75; Volume Four, Days 76 to 100) to a running programme. Pure (no
+// 51 to 75; Volume Four, Days 76 to 100; Volume Five, Days 101 to 125) to a
+// running programme. Pure (no
 // Firestore here), so the operator scripts, the test bed and the unit tests
 // share it. Input: the volume, its private export (editorial workspace,
 // webapp/data/volume-N.json, from webapp/export_volumeN.py), the descriptions
@@ -18,11 +19,30 @@ import { descriptionProblems } from '../client/description.mjs';
 // boundaries: one midnight per day plus the end of the last (51 for 50 days),
 // in epoch milliseconds; a volume of 25 days adds 25.
 
+//
+// With `partial` (Volume Five) the volume may come a few days at a time: the
+// export holds any of its days, those already stored are left alone, and the
+// others must follow the stored programme day by day without a gap, because a
+// day's place in `boundaries` and `dayWorkIds` is its number.
+
 const CATEGORIES = ['poem', 'story', 'essay'];
 export const daysIn = def => def.lastDay - def.firstDay + 1;
 
-export function planVolume(def, { volume, descriptions, programme, existingIds }) {
+function nextDays(volume, def, stored) {
+  if (!(stored >= def.firstDay - 1 && stored <= def.lastDay)) throw new Error(`${def.name} follows Day ${def.firstDay - 1}; the programme has ${stored} days.`);
+  const days = [...new Set((volume?.works || []).map(w => w.day))].sort((a, b) => a - b);
+  const outside = days.filter(d => !(d >= def.firstDay && d <= def.lastDay));
+  if (outside.length) throw new Error(`Not a day of ${def.name}: ${outside.join(', ')}.`);
+  const fresh = days.filter(d => d > stored);
+  if (!fresh.length) throw new Error(`Nothing to add: the programme already has Days 1 to ${stored}.`);
+  if (fresh.some((d, i) => d !== stored + 1 + i)) throw new Error(`Day ${stored + 1} comes next; the export has Days ${fresh.join(', ')}. Add the days in order, without a gap.`);
+  return { ...def, firstDay: stored + 1, lastDay: fresh.at(-1) };
+}
+
+export function planVolume(whole, { volume: exported, descriptions, programme, existingIds, partial = false }) {
   const { startDate, timezone, boundaries, dayWorkIds } = programme;
+  const def = partial ? nextDays(exported, whole, dayWorkIds?.length) : whole;
+  const volume = partial ? { ...exported, works: exported.works.filter(w => w.day >= def.firstDay) } : exported;
   const before = def.firstDay - 1, newDays = daysIn(def), name = def.name;
   const problems = [];
   if (!startDate || !timezone) problems.push('The programme has no Day 1 yet.');

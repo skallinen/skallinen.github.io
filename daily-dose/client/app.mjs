@@ -518,11 +518,11 @@ function showNews() {
 
 function login() {
   shell(`<section class="welcome"><p class="eyebrow">A BETTER BOOK CLUB ANTHOLOGY</p>
-    <h1>A little,<br><em>every day.</em></h1><p class="welcome-copy">A hundred days of poems, stories and essays.<br>A quiet place to read, reflect, and hear each other.</p>
+    <h1>A little,<br><em>every day.</em></h1><p class="welcome-copy">A hundred and twenty-five days of poems, stories and essays.<br>A quiet place to read, reflect, and hear each other.</p>
     <button class="primary google" data-action="login"><span aria-hidden="true">G</span>Sign in with Google</button>
     <p class="fine-print">Sign in with the Google account you use for the book club.</p>
     ${state.config.demo ? `<div class="demo-picker"><label for="demo-user">Try the local demo as</label><select id="demo-user">${state.config.demoUsers.map(u => `<option value="${u.uid}">${u.name}${u === state.config.demoUsers[0] ? ' · organiser' : ''}</option>`).join('')}</select><button class="secondary" data-action="demo-login">Enter demo →</button></div>` : ''}
-    <div class="welcome-rule"><span><strong>100</strong> days</span><span><strong>300</strong> readings</span><span><strong>140</strong> characters per thought</span></div></section>`);
+    <div class="welcome-rule"><span><strong>125</strong> days</span><span><strong>375</strong> readings</span><span><strong>140</strong> characters per thought</span></div></section>`);
 }
 
 let signInTimer = 0;
@@ -837,7 +837,7 @@ const orgMark = x => x
   : '<span class="mark none" aria-hidden="true"></span><span class="sr-only">not yet</span>';
 
 // The roster as a contribution grid, like GitHub's: one column per day (Day 1 to
-// 50, 75 with Volume Three, 100 with Volume Four), one row per text (P poem, S story, E essay). A cell is "on" (checked off
+// 50, 75 with Volume Three, 100 with Volume Four, 125 with Volume Five), one row per text (P poem, S story, E essay). A cell is "on" (checked off
 // on the day), "late" (catch-up), "none" (released, not checked off; today too)
 // or "coming" (a later day). On the day and catch-up are the checkmark times the
 // organiser page already reads (server time against the day's local midnight).
@@ -890,13 +890,13 @@ const gridSwitch = (attr, stars) => `<div class="filters roster-switch" role="gr
 // One member's grid, shared by the organiser's roster and the member's own page:
 // `days` are the released days, `kindOf` gives a released text's cell kind. The
 // tooltip names the text and its author. One column per programme day (50, 75
-// once Volume Three is stored, 100 once Volume Four is); Volume Three's columns
-// are drawn in blue, Volume Four's in plum.
+// once Volume Three is stored, 100 once Volume Four is, 125 once Volume Five is);
+// Volume Three's columns are drawn in blue, Volume Four's in plum, Volume Five's in teal.
 const gridDays = c => c.totalDays ?? 50;
 // The later volumes the programme has reached, in order.
 const shownVolumes = c => LATER_VOLUMES.filter(v => gridDays(c) >= v.firstDay);
 // Before each later volume a narrow empty track parts it from the day before
-// (style.css .with-v3, .with-v4), so a day's grid column is one further on per
+// (style.css .with-v3, .with-v4, .with-v5), so a day's grid column is one further on per
 // volume start at or before it.
 const gridClass = c => `roster-grid${shownVolumes(c).map(v => ` with-${v.key}`).join('')}`;
 const gridColumn = n => n + 1 + LATER_VOLUMES.filter(v => n >= v.firstDay).length;
@@ -933,18 +933,19 @@ function myGrid(feed) {
     : progressGrid(feed.campaign, feed.days, checkKind(checks), 'You');
   return `<div class="my-grid">${gridSwitch('my-grid-view', stars)}${rosterLegend(feed.campaign, stars, true)}${grid}</div>`;
 }
-// The day axis (1, 10, 20 ... 50, or to 75 or 100) sits once above the roster,
+// The day axis (1, 10, 20 ... 50, or to 75, 100 or 125; every 20 past 100) sits once above the roster,
 // on the same columns; above it a band in each later volume's colour names its
-// days (Volume Three blue, 51 to 75; Volume Four plum, 76 to 100).
+// days (Volume Three blue, 51 to 75; Volume Four plum, 76 to 100; Volume Five teal, 101 to 125).
 // `own` is the member's own grid: their own stars, no locked cells.
 function rosterLegend(c, stars = false, own = false) {
   const total = gridDays(c), later = shownVolumes(c);
-  const marks = [1, ...Array.from({ length: Math.floor((total - 1) / 10) }, (_, i) => (i + 1) * 10).filter(n => n <= total - (later.length > 1 ? 15 : 10)), total];
+  const step = total > 100 ? 20 : 10;
+  const marks = [1, ...Array.from({ length: Math.floor((total - 1) / step) }, (_, i) => (i + 1) * step).filter(n => n <= total - (later.length > 1 ? 15 : 10)), total];
   const ticks = marks.map(n => `<span class="tick${n === total ? ' end' : ''}${volumeOf(n) ? ` ${volumeOf(n).key}` : ''}" style="grid-column: ${n === total ? `${gridColumn(n) - (later.length ? 5 : 3)} / ${gridColumn(n) + 1}` : `${gridColumn(n)} / span 4`}">${n}</span>`).join('');
   const band = later.length ? `<div class="${gridClass(c)} roster-axis volume-band" aria-hidden="true"><span class="grid-label"></span>${later.map(v =>
     `<span class="band ${v.key}" style="grid-column: ${gridColumn(v.firstDay)} / ${gridColumn(Math.min(v.lastDay, total)) + 1}"><span class="band-long">${v.name}</span><span class="band-short">${v.short}</span></span>`).join('')}</div>` : '';
   const laterLegend = later.map(v => `<span class="legend-item"><span class="cell ${stars ? 'coming' : 'on'} ${v.key}" aria-hidden="true"></span>${stars ? '' : `<span class="cell late ${v.key}" aria-hidden="true"></span>`} ${v.name}, Days ${v.firstDay} to ${Math.min(v.lastDay, total)}</span>`).join('');
-  const colour = { v3: 'blue', v4: 'plum' };
+  const colour = { v3: 'blue', v4: 'plum', v5: 'teal' };
   const laterKey = later.map(v => `, ${v.name} (Days ${v.firstDay} to ${Math.min(v.lastDay, total)}) in ${colour[v.key]}`).join('');
   const words = stars ? (own ? MY_STAR_WORDS : STAR_WORDS) : CELL_WORDS;
   const starNote = own ? ' Stars are the ones you gave, on texts you have finished.' : ' Stars show only on texts you have finished yourself: the same ratings you see under each text.';

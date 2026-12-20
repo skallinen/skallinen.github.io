@@ -137,6 +137,28 @@ if (process.env.VOLUME4) {
   anthology.works.push(...volume.works);
 }
 
+// 4d. Volume Five (VOLUME5=path, with DESCRIPTIONS5=path for its descriptions
+// when they are not in descriptions.json; needs VOLUME4): the days the export
+// holds, from Day 101, with the plan of scripts/seed-volume-five.mjs. With
+// DAY1_OFFSET=102 today is Day 103.
+if (process.env.VOLUME5) {
+  if (!process.env.VOLUME4) throw new Error('VOLUME5 needs VOLUME4: Volume Five follows Day 100.');
+  const { planVolumeFive } = await import('../scripts/volume-five.mjs');
+  const volumePath = process.env.VOLUME5 !== '1' ? process.env.VOLUME5 : join(dirname(anthologyPath), 'volume-5.json');
+  const volume = JSON.parse(readFileSync(volumePath, 'utf8'));
+  if (process.env.DESCRIPTIONS5) Object.assign(descriptions, JSON.parse(readFileSync(process.env.DESCRIPTIONS5, 'utf8')));
+  const programme = writes.find(([p]) => p === base)[1];
+  const plan = planVolumeFive({ volume, descriptions, existingIds: anthology.works.map(w => w.id),
+    programme: { startDate, timezone, boundaries: programme.boundaries.map(t => t.toMillis()), dayWorkIds: programme.dayWorkIds } });
+  programme.boundaries = plan.boundaries.map(ts);
+  programme.dayWorkIds = plan.dayWorkIds;
+  for (const w of plan.works) {
+    set(`${base}/works/${w.id}`, { ...w.work, openAt: ts(w.openAt), closeAt: ts(w.closeAt), revealedAt: null });
+    set(`${base}/texts/${w.id}`, w.text);
+  }
+  anthology.works.push(...volume.works);
+}
+
 // 5. A little earlier activity by the background members, so a tester who
 // submits a response has peers to see. Shapes satisfy rowShape().
 const hour = 3600000;
