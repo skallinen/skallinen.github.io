@@ -42,7 +42,7 @@ if (standIn && apply) throw new Error('This is a stand-in export for tests; it i
 const rulesBase = 'https://firebaserules.googleapis.com/v1';
 const release = await operatorRequest(`${rulesBase}/projects/${project}/releases/cloud.firestore`);
 const liveRules = (await operatorRequest(`${rulesBase}/${release.rulesetName}`)).source.files.map(x => x.content).join('\n');
-const rulesReady = capsIn(liveRules) === 3;
+const rulesReady = capsIn(liveRules) >= 3; // 4 with own pace
 if (apply && !rulesReady) throw new Error('The live rules still cap at 300 texts. Deploy the rules first (README, Volume Five).');
 const programPath = `dailyDose/${club}`;
 const docName = rel => `projects/${project}/databases/(default)/documents/${programPath}${rel}`;

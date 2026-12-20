@@ -445,6 +445,15 @@ remain in the private editorial workspace's ignored `data/` directory.
   `webapp/data/volume-5.json` (`bin/export-volume-5.sh` in the editorial
   workspace) and `descriptions.json`. Test bed: `VOLUME5=...`, see TESTBED.md.
 
+### Own pace and invitations
+
+The rules here are those of the new app (`daily-dose-app/backend/daily-dose.rules`; change them
+there and copy them here). They allow this client everything it did before, and add people who
+join by invitation. `firestore-test/before-own-pace.rules` is the fragment they replaced, for the
+tests. Going live and back, step by step: `daily-dose-app/docs/go-live-own-pace.md`. This client's
+part is the question about earlier thoughts (SPEC.md, "Your earlier thoughts"); it may be pushed
+before or after the rules, and asks nothing until the migration has run.
+
 ### The volumes in the grids
 
 `VOLUMES` in `client/volumes.mjs` is the one list the day seal, the grids, the
@@ -553,8 +562,9 @@ Going live, in this order. Steps 2 and 3 on the Mac, in this branch's
   by default. It reads and writes those two fields only. `EMULATOR=host:port
   PROJECT=demo-... CLUB=...` points it at an emulator (the rules suite and the
   test bed use it so).
-- `firestore/daily-dose.indexes.json`: the one composite index Daily Dose
-  needs (see "Fewer live connections" above for how to create it).
+- `firestore/daily-dose.indexes.json`: the composite index the one query of "Fewer live
+  connections" needs (see above for how to create it; not created while the query is off). The
+  new app's four are in `daily-dose-app/backend/indexes.json`.
 - `scripts/firebase-operator.mjs`: local operator tooling using the existing
   Firebase CLI credential in memory. It is not imported into the browser bundle.
 

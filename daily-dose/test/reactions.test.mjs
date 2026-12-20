@@ -122,7 +122,7 @@ test('the marker on your name: your initial, and with news a button with the cou
 test('the rules keep the seen record private and one text per write', () => {
   const rules = readFileSync(new URL('../firestore/daily-dose.rules', import.meta.url), 'utf8');
   const block = rules.slice(rules.indexOf('match /seen/{uid}'), rules.indexOf('match /gates/{work}'));
-  assert.match(block, /allow get: if doseMember\(club\) && request\.auth\.uid == uid;/);
-  assert.match(block, /allow list, delete: if false;/);
+  assert.match(block, /allow get: if doseIn\(club\) && request\.auth\.uid == uid;/);
+  assert.match(block, /allow list: if false;\n\s*allow delete: if request\.auth\.uid == uid && doseGoing\(club\);/);
   assert.match(block, /affectedKeys\(\)\.hasOnly\(\[request\.resource\.data\.last\]\)/);
 });

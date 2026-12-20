@@ -12,10 +12,13 @@ import { createFirestoreBackend } from '../client/firestore.mjs';
 const projectId = 'demo-daily-dose';
 let env;
 const base = 'dailyDose/club';
-const fullRules = `rules_version = '2'; service cloud.firestore { match /databases/{database}/documents {
+const wrapped = fragment => `rules_version = '2'; service cloud.firestore { match /databases/{database}/documents {
   match /clubs/{club} { allow read: if request.auth != null; match /members/{uid} { allow read: if request.auth != null; } }
-  ${readFileSync(new URL('../firestore/daily-dose.rules', import.meta.url), 'utf8')}
+  ${fragment}
 }}`;
+const fullRules = wrapped(readFileSync(new URL('../firestore/daily-dose.rules', import.meta.url), 'utf8'));
+// The fragment as it was live from 26.11. to the go-live of own pace (its cap of 375 from 20.12.2026).
+const rulesBeforeOwnPace = wrapped(readFileSync(new URL('./before-own-pace.rules', import.meta.url), 'utf8'));
 before(async () => { env = await initializeTestEnvironment({ projectId, firestore: { host: '127.0.0.1', port: 8189, rules: fullRules } }); });
 after(async () => { await env?.cleanup(); });
 const db = uid => uid ? env.authenticatedContext(uid).firestore() : env.unauthenticatedContext().firestore();
@@ -1299,8 +1302,8 @@ test('browser adapter, own rows in one query: one listener instead of one per te
   } finally { alice.reset(); phone.reset(); bob.reset(); }
 });
 
-// The rules as they are live before this change: no collection group rule, no stamp.
-const rulesBeforeStamp = fullRules
+// The rules before the stamp: no collection group rule, no stamp.
+const rulesBeforeStamp = rulesBeforeOwnPace
   .replace(/match \/\{path=\*\*\}\/reads\/\{uid\} \{[\s\S]*?\n    \}\n/, '')
   .replaceAll(", 'uid', 'club'])", '])')
   .replace(/\n\s*\/\/ The owner's stamp[\s\S]*?d\.get\('club', club\) == club/, '')
@@ -1505,4 +1508,64 @@ test('browser adapter, counted when it was done: a check off made before the day
     await assert.rejects(act('today', { action: 'rate', rating: 3, writtenAt: Date.now() }), /Unexpected reading fields/);
     await assert.rejects(act('today', { action: 'submit', comment: 'x', writtenAt: Date.now() }), /Unexpected reading fields/);
   } finally { phone.reset(); organiser.reset(); }
+});
+
+// ---------- Your earlier thoughts (SPEC.md)
+const ownPace = (e, names = { alice: 'Alice', bob: 'Bob' }, earlier = {}) => e.withSecurityRulesDisabled(async ctx => {
+  await setDoc(doc(ctx.firestore(), `${base}/shared/roster`), { names, earlier });
+  await updateDoc(doc(ctx.firestore(), base), { joinByInvitation: true });
+});
+const answer = (b, on) => b.request('/clubs/club/earlier', on === undefined ? {} : { method: 'POST', body: { on } }).then(r => r.earlier);
+
+test('earlier thoughts: nothing to ask before the migration or under the rules of before; off until said; one\'s own yes, taken back at will', { timeout: 40000 }, async () => {
+  const alice = backendFor('alice'), bob = backendFor('bob'), cara = backendFor('cara'), outsider = backendFor('outsider');
+  const before = await initializeTestEnvironment({ projectId: 'demo-daily-dose-before-pace', firestore: { host: '127.0.0.1', port: 8189, rules: rulesBeforeOwnPace } });
+  try {
+    await env.withSecurityRulesDisabled(ctx => deleteDoc(doc(ctx.firestore(), `${base}/shared/roster`)));
+    assert.equal(await answer(alice), null);
+    await assert.rejects(answer(alice, true), /Nothing was changed/);
+    await ownPace(env);
+    const stored = async () => (await getDoc(doc(db('bob'), `${base}/shared/roster`))).data();
+    assert.deepEqual([await answer(alice), await answer(bob), (await stored()).earlier], [false, false, {}]);
+    assert.equal(await answer(alice, true), true);
+    assert.deepEqual(Object.keys((await stored()).earlier), ['alice']);
+    assert.ok((await stored()).earlier.alice instanceof Timestamp);
+    assert.deepEqual([await answer(alice), await answer(bob)], [true, false]);
+    assert.equal(await answer(bob, true), true); assert.equal(await answer(alice, false), false);
+    assert.deepEqual(Object.keys((await stored()).earlier), ['bob']);
+    assert.deepEqual((await stored()).names, { alice: 'Alice', bob: 'Bob' });
+    await assert.rejects(answer(alice, 'yes'), /Unknown answer/);
+    // A member the migration did not name is not asked; an outsider is not either.
+    assert.deepEqual([await answer(cara), await answer(outsider)], [null, null]);
+    await assert.rejects(answer(outsider, true), /Nothing was changed/);
+    // Rolled back to the rules of before: the documents are there, the question is not.
+    await before.withSecurityRulesDisabled(async ctx => {
+      const d = ctx.firestore();
+      await setDoc(doc(d, 'clubs/club'), { name: 'Test club', member_uids: ['alice'] }); await setDoc(doc(d, 'clubs/club/members/alice'), { display_name: 'alice' });
+      await setDoc(doc(d, base), { organizerUids: ['alice'], participantUids: ['alice'], dayWorkIds: [] });
+    });
+    await ownPace(before, { alice: 'Alice' }, { alice: Timestamp.now() });
+    const back = backendFor('alice', before.authenticatedContext('alice').firestore());
+    try { assert.equal(await answer(back), null); await assert.rejects(answer(back, false), /Nothing was changed/); } finally { back.reset(); }
+  } finally { for (const b of [alice, bob, cara, outsider]) b.reset(); await before.cleanup(); }
+});
+
+test('once people join by invitation every write carries the stamp, with the one query still off', { timeout: 40000 }, async () => {
+  await env.withSecurityRulesDisabled(ctx => threeDays(ctx.firestore(), {}));
+  const alice = backendFor('alice');
+  try {
+    await alice.request('/clubs/club/works/past', { method: 'POST', body: { action: 'complete' } });
+    await env.withSecurityRulesDisabled(ctx => updateDoc(doc(ctx.firestore(), base), { joinByInvitation: false }));
+    await until(async () => (await getDoc(doc(db('alice'), base))).data().joinByInvitation === false, 'switch');
+    await ownPace(env);
+    await alice.request('/clubs/club/feed');
+    await new Promise(r => setTimeout(r, 500));
+    await alice.request('/clubs/club/works/today', { method: 'POST', body: { action: 'complete' } });
+    assert.deepEqual(await stampOf('alice', 'today'), ['alice', 'club']);
+    // An older row gets it with its next write; nothing is listened to differently.
+    await alice.request('/clubs/club/works/past', { method: 'POST', body: { action: 'rate', rating: 3 } });
+    assert.deepEqual(await stampOf('alice', 'past'), ['alice', 'club']);
+    const w = await feedWork(alice, 'past');
+    assert.deepEqual([w.mine.status, w.mine.rating, alice.stats().ownQuery], ['done', 3, []]);
+  } finally { alice.reset(); }
 });

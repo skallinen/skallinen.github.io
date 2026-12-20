@@ -577,6 +577,24 @@ and Family Agenda. Node/SQLite is retained only as a local demo/test harness.
   minutes; a new row can never carry one.
   Previously viewed information cannot be unseen. A subsequent checkmark uses
   a new server timestamp and the reader must submit again.
+- **Your earlier thoughts** (Sami, 20.12.2026). New members join by invitation, in the
+  new app, and read from Day 1 at their own pace. What a member wrote before
+  somebody joined stays closed to that person until the member says yes, by one tap.
+  - The question stands on the reading page, above "How it works", in plain words: what
+    newcomers can read anyway (what is written after they joined, once they have finished
+    the text), what they cannot (the stars and thoughts from before), and that a yes can
+    be taken back. "Yes, they may" stores it; "Not now" stores nothing and puts the
+    question away on this device. The state and the opposite button stay under "How it
+    works". Nobody has agreed by default.
+  - Stored in `dailyDose/{club}/shared/roster`, `earlier.{uid}` = the server's time, or no
+    entry. The rules let a member change only their own entry. Taking it back closes the
+    thoughts at once.
+  - Read once per sign-in (one document). Without the document (before the migration) or
+    with older rules there is nothing to ask and nothing is shown.
+  - While the programme says `joinByInvitation`, every write of one's own row carries the
+    stamp (`uid`, `club`), because a newcomer's question for earlier thoughts finds the
+    rows by it. How one's own rows are read does not change by this (`readsByUid` does that).
+  - This client does not show people who joined by invitation, nor their thoughts.
 - Legacy checkmarks/ratings/comments remain intact as private, unsubmitted drafts.
   Old shared-reveal fields and gate documents are ignored, never migrated into
   automatic submissions. Deployments do not change the programme date or roster.

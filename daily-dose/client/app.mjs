@@ -51,7 +51,10 @@ const state = { config: null, auth: null, user: null, demoToken: null, clubs: []
   paint: null,
   // Texts with a write waiting on this phone (the outbox), and texts whose
   // draft met a different thought from one's other device ('mine' or 'theirs').
-  unsent: new Set(), conflicts: new Map() };
+  unsent: new Set(), conflicts: new Map(),
+  // May people who join later read one's earlier thoughts: true, false, or
+  // null when there is nothing to ask (SPEC.md, "Your earlier thoughts").
+  earlier: null };
 // Whoever the page is for: the signed-in member, or the member of the copy.
 const who = () => state.user || state.paint;
 const dateLabel = date => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${date}T12:00:00Z`));
@@ -541,7 +544,7 @@ async function signedIn(user, demoToken = null) {
     if (reader.open) reader.close();
     stopPlayer(); seatPlayer(document.body);
     reader.innerHTML = '';
-    state.generation++; state.user = user; state.demoToken = demoToken; state.feed = null; state.organiser = null;
+    state.generation++; state.user = user; state.demoToken = demoToken; state.feed = null; state.organiser = null; state.earlier = null;
     state.drafts.clear(); state.ratingDrafts.clear(); state.sticky.clear(); state.openDetails.clear(); state.confirmUnread = null;
     queues.clear(); state.pending.clear(); state.undone.clear(); reacting.clear(); state.reactOpen = null;
     state.rankPending = null; state.rankStatus = ''; clearTimeout(rankTimer); rankTimer = 0;
@@ -580,6 +583,7 @@ async function signedIn(user, demoToken = null) {
       } else { resumeOutbox(); applyRoute(); }
       savePaint();
       wake();
+      loadEarlier();
       if (state.feed?.loading) refresh({ quiet: true }).catch(() => {});
       // A reload while reading reopens the text at the same place.
       if (open && state.view === 'feed' && currentWork(open)) await openReading(open, { push: false });
@@ -605,6 +609,57 @@ function scheduleForm(campaign) {
     <button class="primary" type="submit">Set Day 1</button></form>`;
 }
 
+// ---------- Your earlier thoughts (SPEC.md): one tap says that people who join
+// later may read what one wrote before they came. Off until tapped. The
+// question stands on the reading page until it is answered or put aside on
+// this device; the answer can always be changed under "How it works".
+const earlierKey = () => `daily-dose-earlier-asked:${who()?.uid}:${state.clubId}`;
+const EARLIER = `<p>New members can join now. Each of them starts from Day 1 and reads at their own pace.</p>
+    <p>What you write after they have joined, they can read once they have finished the same text, as everyone here can. What you wrote <strong>before they joined</strong>, your stars and your thoughts with your name, stays closed to them unless you say yes.</p>`;
+const askEarlier = () => state.earlier === false && !store.get(earlierKey());
+const earlierCard = () => !askEarlier() ? '' : `<section class="ask-earlier" aria-labelledby="ask-earlier-title"><h2 id="ask-earlier-title">May new members read your earlier thoughts?</h2>
+    ${EARLIER}
+    <p>You can take a yes back at any time, under “How it works”.</p>
+    <div class="ask-actions"><button type="button" class="primary" data-earlier="yes">Yes, they may</button><button type="button" class="secondary" data-earlier="later">Not now</button></div></section>`;
+const earlierHelp = () => state.earlier === null ? '' : `<div class="help-earlier"><h3>New members and your earlier thoughts</h3>
+    ${EARLIER}
+    <p>${state.earlier ? '<strong>You have said yes.</strong> If you take it back, your earlier thoughts close to them at once. What somebody has already read cannot be unread.' : '<strong>You have not said yes</strong>, so they are closed.'}</p>
+    <p><button type="button" class="secondary" data-earlier="${state.earlier ? 'no' : 'yes'}">${state.earlier ? 'Take it back' : 'Yes, they may read them'}</button></p></div>`;
+async function loadEarlier() {
+  if (!backend || !state.clubId || !state.user) return;
+  const generation = state.generation;
+  const { earlier } = await api(`/clubs/${state.clubId}/earlier`).catch(() => ({ earlier: null }));
+  if (generation !== state.generation || earlier === state.earlier) return;
+  state.earlier = earlier;
+  paintEarlier();
+}
+// Only the two places that show it are drawn again; what is on screen stays where it is.
+function paintEarlier() {
+  const help = root.querySelector('details.help[data-details="help"]');
+  if (state.view !== 'feed' || !help) return;
+  const a = anchor(scrollY > 0 ? [...root.querySelectorAll('article.reading-card[data-work]')].find(c => c.getBoundingClientRect().bottom > 0)?.dataset.work : null);
+  root.querySelector('.ask-earlier')?.remove();
+  root.querySelector('.help-earlier')?.remove();
+  help.insertAdjacentHTML('beforebegin', earlierCard());
+  help.insertAdjacentHTML('beforeend', earlierHelp());
+  settle(a);
+}
+async function answerEarlier(answer) {
+  if (answer === 'later') {
+    store.set(earlierKey(), 'later'); paintEarlier();
+    notify('Nothing has changed: your earlier thoughts stay closed to new members. You can answer later under “How it works”.');
+    return;
+  }
+  const on = answer === 'yes', inHelp = !!document.activeElement?.closest('.help-earlier');
+  for (const b of root.querySelectorAll('[data-earlier]')) b.disabled = true;
+  try { state.earlier = (await api(`/clubs/${state.clubId}/earlier`, { method: 'POST', body: { on } })).earlier; }
+  catch (e) { paintEarlier(); throw e; }
+  store.set(earlierKey(), answer);
+  paintEarlier();
+  if (inHelp) root.querySelector('.help-earlier button')?.focus({ preventScroll: true });
+  notify(on ? 'Thank you. People who join later can read your earlier thoughts. You can take it back under “How it works”.' : 'Taken back: your earlier thoughts are closed to new members again.');
+}
+
 function howItWorks(zone) {
   const open = state.openDetails.has('help') ? 'open' : '';
   return `<details class="help" data-details="help" ${open}><summary>How it works</summary>
@@ -615,7 +670,7 @@ function howItWorks(zone) {
     <p>Before you finish, your stars and thought are private and saved as you go. After you finish, changes are shared only when you choose “Save changes”.</p>
     <p>“Mark as unread” corrects a checkmark. After you have finished, your response becomes a private draft again and the others’ responses hide. What you have seen cannot be unseen.</p>
     <p>After you finish, you can react to the thoughts (your own too) with one of seven emojis. Tap an emoji again to take yours back. Only readers who have finished the text see reactions; hold a finger on one (or point at it) to see who reacted. When others react to your thought, a number appears on your initial at the top; tap it to go to that thought.</p>
-    <p>The organiser can see who has checked each text off, and when. The organiser cannot see your ratings, thoughts or drafts.</p></details>`;
+    <p>The organiser can see who has checked each text off, and when. The organiser cannot see your ratings, thoughts or drafts.</p>${earlierHelp()}</details>`;
 }
 
 // Two plain lines: today, and what is waiting from earlier days.
@@ -679,6 +734,7 @@ function render() {
     <div class="day-seal${volumeOf(activeDay) ? ` ${volumeOf(activeDay).key}` : ''}" aria-label="Day ${activeDay} of ${total}"><span>DAY</span><strong>${idNumber(activeDay)}</strong><small>OF ${total}</small></div></section>
     ${strip}
     ${podcastLine(feed)}
+    ${earlierCard()}
     ${howItWorks(zone)}
     ${feed.organizer && campaign.editable ? scheduleForm(campaign) : ''}
     ${state.config.demo ? `<div class="demo-tools"><span>Preview the reveal with another participant.</span><button class="text-button" data-action="logout">Switch person</button>${feed.organizer ? '<button class="text-button" data-action="advance">Advance demo one day →</button>' : ''}</div>` : ''}
@@ -994,7 +1050,7 @@ function renderOrganiser() {
     const total = Object.keys(o.checks[r.uid] || {}).length;
     const count = vis ? starCount(r.uid) : `${total} of ${released} checked off`;
     return `<li><span class="reader-name">${esc(r.name)}${r.organizer ? ' (organiser)' : ''}</span><span class="roster-count">${r.admitted ? `${count}${r.justAdmitted ? ' · added just now' : ''}` : 'In the book club, not added yet'}</span>${c && r.admitted ? rosterGrid(o, r, vis) : ''}</li>`; }).join('')}</ul>
-    <p class="fine-print">The members are the people in your book club. Someone who joins the book club is added here the next time you open this app.</p>`;
+    <p class="fine-print">${o.byInvitation ? 'New members join with an invitation, in the new app, and are not shown on this page. Someone who only joins the book club is no longer added here.' : 'The members are the people in your book club. Someone who joins the book club is added here the next time you open this app.'}</p>`;
   shell(`<section class="feed-intro organiser"><div><p class="eyebrow">Organiser · ${esc(o.club.name)}</p><h1>Club progress</h1>
     <p class="intro-sub">You can see who has checked each text off, and when. You cannot see ratings, thoughts, drafts or reading progress; members are told this in “How it works”. The roster’s Stars view shows only the ratings you already see as a member, on texts you have finished.</p></div></section>
     <dl class="org-facts"><div><dt>Day 01</dt><dd>${c ? dateLabel(c.startDate) : 'Not set yet'}</dd></div><div><dt>Club timezone</dt><dd>${c ? `${esc(zone)} (${esc(c.timezone)})` : 'Not set yet'}</dd></div>
@@ -2086,6 +2142,7 @@ async function run(event) {
   if (button.dataset.playDay) return listen(Number(button.dataset.playDay), button.dataset.playWork || null);
   if (button.dataset.playerClose !== undefined) { stopPlayer(); if (reader.open) reader.querySelector('button[data-reader-listen], [data-close]').focus({ preventScroll: true }); return; }
   if (button.dataset.news !== undefined) { showNews(); return; }
+  if (button.dataset.earlier) return answerEarlier(button.dataset.earlier);
   if (button.dataset.islandPick) return chooseIsland(button.dataset.islandPick, button.dataset.islandOther);
   if (button.dataset.islandTip) { setIslandTip(state.islandTip === button.dataset.islandTip ? null : button.dataset.islandTip); return; }
   if (button.dataset.islandTab) { state.islandTab = button.dataset.islandTab; state.islandTip = null; paintIsland(); return; }
@@ -2206,11 +2263,11 @@ document.addEventListener('focusout', event => {
 document.addEventListener('change', event => {
   if (event.target.id !== 'club-select') return;
   flushDrafts().finally(() => {
-    state.generation++; state.clubId = event.target.value; state.islandPending = null; state.islandPair = null; state.islandLast = null; state.drafts.clear(); state.ratingDrafts.clear(); state.organiser = null; closeReader();
+    state.generation++; state.clubId = event.target.value; state.islandPending = null; state.islandPair = null; state.islandLast = null; state.drafts.clear(); state.ratingDrafts.clear(); state.organiser = null; state.earlier = null; closeReader();
     queues.clear(); state.pending.clear(); state.undone.clear(); reacting.clear(); state.reactOpen = null;
     state.rankPending = null; state.rankStatus = ''; clearTimeout(rankTimer); rankTimer = 0;
     store.set(`daily-dose-club:${state.user.uid}`, state.clubId);
-    refresh({ render: false }).then(() => { restoreDrafts(); applyRoute(); }).catch(error => notify(error.message, true));
+    refresh({ render: false }).then(() => { restoreDrafts(); applyRoute(); loadEarlier(); }).catch(error => notify(error.message, true));
   });
 });
 document.addEventListener('submit', async event => {

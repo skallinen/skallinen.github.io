@@ -70,9 +70,9 @@ test('the style sheet gives each volume after the first its five shades and draw
 test('the rules cap completions, seen and rankings at the same 375 texts as the client', () => {
   const rules = readFileSync(new URL('../firestore/daily-dose.rules', import.meta.url), 'utf8');
   assert.equal(MAX_TEXTS, 375);
-  assert.equal(rules.match(new RegExp(`size\\(\\) <= ${MAX_TEXTS}\\n`, 'g')).length, 3);
+  assert.equal(rules.match(new RegExp(`size\\(\\) <= ${MAX_TEXTS}\\n`, 'g')).length, 4); // and looked, the new app's
   assert.doesNotMatch(rules, /<= (150|225|300)\b/);
-  assert.equal(capsIn(rules), 3);
+  assert.equal(capsIn(rules), 4);
   assert.equal(capsIn(rules.replaceAll('<= 375', '<= 300')), 0);
 });
 

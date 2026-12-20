@@ -216,6 +216,24 @@ export function createFirestoreBackend(app, user, db = openFirestore(app), { rec
   const rankingRef = c => doc(programRef(c), 'rankings', user().uid);
   // Private to its owner: Desert island, the pairwise choices one has made.
   const islandRef = c => doc(programRef(c), 'desertIsland', user().uid);
+  // Who has agreed that people who join later may read their earlier thoughts
+  // (SPEC.md, "Your earlier thoughts"). Written by the operator's migration;
+  // each member may change only their own entry.
+  const rosterRef = c => doc(programRef(c), 'shared', 'roster');
+  // True or false: one's own answer. Null where there is nothing to ask:
+  // before the migration, or with rules that do not know the document.
+  async function earlier(c) {
+    try {
+      const d = (await getDocFromServer(rosterRef(c))).data();
+      return d?.names?.[user().uid] ? !!d.earlier?.[user().uid] : null;
+    } catch (e) { if (noAccess(e)) return null; throw e; }
+  }
+  async function agreeEarlier(c, on) {
+    if (typeof on !== 'boolean') throw new Error('Unknown answer.');
+    try { await updateDoc(rosterRef(c), { [`earlier.${user().uid}`]: on ? serverTimestamp() : deleteField() }); }
+    catch (e) { throw noAccess(e) || e.code === 'not-found' ? new Error('This cannot be changed right now. Nothing was changed.') : e; }
+    return on;
+  }
   async function clock(c, fresh = false) {
     if (fresh || !clocks.has(c)) {
       const ref = doc(programRef(c), 'sessions', user().uid);
@@ -630,7 +648,7 @@ export function createFirestoreBackend(app, user, db = openFirestore(app), { rec
     const roster = [...ctx.members].map(([uid, m]) => ({ uid, name: m.name, admitted: p.participantUids.includes(uid),
       justAdmitted: !ctx.before.includes(uid) && p.participantUids.includes(uid), organizer: p.organizerUids.includes(uid) }))
       .sort((a, b) => a.name.localeCompare(b.name));
-    const base = { club: ctx.club, roster, campaign: null, days: [], checks: {} };
+    const base = { club: ctx.club, roster, campaign: null, days: [], checks: {}, byInvitation: p.joinByInvitation === true };
     if (!p.startDate) return base;
     const today = localDate(ctx.now, p.timezone), day = dayNumber(p.startDate, today);
     base.campaign = { startDate: p.startDate, timezone: p.timezone, currentDay: day, today, totalDays: programmeDays(p), editable: ctx.now < millis(p.boundaries[0]) };
@@ -683,6 +701,9 @@ export function createFirestoreBackend(app, user, db = openFirestore(app), { rec
     // is found by its own listener, as before.)
     const program = watches.get(`p:${c}`)?.snap?.data();
     const stamp = !!(program && await mineRows(c, program));
+    // Once people join by invitation every write carries it too: a newcomer's
+    // question for the earlier thoughts of who has agreed finds rows by it.
+    const signed = stamp || program?.joinByInvitation === true;
     // What the committed attempt saw and wrote (a transaction may run twice).
     let seen = null, wrote = false, wasShared = false, isShared = false, checked = null;
     // A draft from the outbox (SPEC.md, "Outbox for saves"): another device of
@@ -732,7 +753,7 @@ export function createFirestoreBackend(app, user, db = openFirestore(app), { rec
         // The phone time and its set-aside copy are written only when there is one.
         for (const k of ['writtenAt', 'undoWrittenAt']) if (next[k] == null) delete next[k];
         next.updatedAt = serverTimestamp();
-        if (stamp) { next.uid = user().uid; next.club = c; }
+        if (signed) { next.uid = user().uid; next.club = c; }
         tx.set(ownRef(c, id), next);
         wrote = true; isShared = next.status === 'done' && next.submittedAt != null;
         // Written together with the checkmark and cleared by Mark as unread.
@@ -809,6 +830,7 @@ export function createFirestoreBackend(app, user, db = openFirestore(app), { rec
       if (parts[2] === 'organiser') return organiser(c);
       if (parts[2] === 'schedule' && options.method === 'PUT') return schedule(c, options.body);
       if (parts[2] === 'seen' && options.method === 'POST') return markSeen(c, options.body);
+      if (parts[2] === 'earlier') return { earlier: options.method === 'POST' ? await agreeEarlier(c, options.body?.on) : await earlier(c) };
       if (parts[2] === 'ranking' && options.method === 'POST') return saveRanking(c, options.body);
       if (parts[2] === 'desert-island' && options.method === 'POST') return saveIsland(c, options.body);
       if (parts[2] === 'works' && parts[4] === 'reactions' && options.method === 'POST') return react(c, id, options.body);

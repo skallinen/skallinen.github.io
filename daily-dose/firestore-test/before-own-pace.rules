@@ -1,0 +1,270 @@
+    // Daily Dose only. Append inside /databases/{database}/documents.
+    // Bookrank / Agenda rules are deliberately not replaced by a local template.
+    function doseProgram(c) {
+      return get(/databases/$(database)/documents/dailyDose/$(c)).data;
+    }
+    function doseMember(c) {
+      return request.auth != null
+        && request.auth.uid in doseProgram(c).participantUids
+        && exists(/databases/$(database)/documents/clubs/$(c)/members/$(request.auth.uid));
+    }
+    function doseOrganizer(c) {
+      return doseMember(c) && request.auth.uid in doseProgram(c).organizerUids;
+    }
+    function doseWork(c, w) {
+      return get(/databases/$(database)/documents/dailyDose/$(c)/works/$(w)).data;
+    }
+    function doseReleased(c, w) {
+      return doseWork(c, w).openAt is timestamp && doseWork(c, w).openAt <= request.time;
+    }
+    function doseSubmitted(c, w) {
+      return get(/databases/$(database)/documents/dailyDose/$(c)/works/$(w)/reads/$(request.auth.uid)).data.get('submittedAt', null) is timestamp;
+    }
+    // One's own rows on every text, in one query instead of a listener per
+    // text (SPEC.md, "Fewer live connections"): the collection group `reads`
+    // where uid == the asker and club == a club the asker is a member of.
+    // Rows carry `uid` and `club` (the stamp) for this; the row rules below
+    // let only the owner write them and only with the row's own uid and club,
+    // so the query can never return anyone else's row. It returns drafts too:
+    // they are the asker's own, readable by get already. Nothing else is
+    // granted here: no get, no write, and no list without both equalities.
+    match /{path=**}/reads/{uid} {
+      allow list: if request.auth != null
+        && resource.data.uid == request.auth.uid
+        && doseMember(resource.data.club);
+    }
+    match /dailyDose/{club} {
+      allow get: if doseMember(club);
+      allow list, create, delete: if false;
+      // Scheduling is a trusted organiser action; all reading dates then freeze.
+      allow update: if doseOrganizer(club) && (
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['participantUids'])
+          && request.resource.data.participantUids is list
+          && request.resource.data.participantUids.size() <= 100
+          && request.auth.uid in request.resource.data.participantUids)
+        || ((resource.data.startDate == null || resource.data.boundaries[0] > request.time)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['startDate', 'timezone', 'boundaries', 'updatedAt'])
+          && request.resource.data.startDate is string && request.resource.data.startDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && request.resource.data.timezone is string && request.resource.data.timezone.size() <= 100
+          && request.resource.data.boundaries is list && request.resource.data.boundaries.size() == 51
+          && request.resource.data.boundaries[0] is timestamp
+          && request.resource.data.boundaries[0] > request.time - duration.value(26, 'h')
+          && request.resource.data.updatedAt == request.time));
+
+      match /sessions/{uid} {
+        allow get: if doseMember(club) && request.auth.uid == uid;
+        allow create, update: if doseMember(club) && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['at']) && request.resource.data.at == request.time;
+        allow list, delete: if false;
+      }
+      match /texts/{work} {
+        allow get: if doseMember(club) && doseReleased(club, work);
+        allow list, write: if false;
+      }
+      match /works/{work} {
+        allow read: if doseMember(club) && resource.data.openAt >= timestamp.date(1970, 1, 1) && resource.data.openAt <= request.time;
+        allow create, delete: if false;
+        allow update: if doseOrganizer(club)
+            && (doseProgram(club).startDate == null || doseProgram(club).boundaries[0] > request.time)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['openAt', 'closeAt'])
+            && request.resource.data.openAt == getAfter(/databases/$(database)/documents/dailyDose/$(club)).data.boundaries[resource.data.day - 1]
+            && request.resource.data.closeAt == getAfter(/databases/$(database)/documents/dailyDose/$(club)).data.boundaries[resource.data.day];
+        match /reads/{uid} {
+          function rowShape(d) {
+            return d.keys().hasAll(['status', 'startedAt', 'completedAt', 'joinedOnDay', 'comment', 'commentAt', 'updatedAt'])
+              && d.keys().hasOnly(['status', 'startedAt', 'completedAt', 'joinedOnDay', 'comment', 'commentAt', 'rating', 'submittedAt', 'updatedAt', 'undoCompletedAt', 'writtenAt', 'undoWrittenAt', 'uid', 'club'])
+              // The owner's stamp (see the collection group rule below): both
+              // fields or neither, and only ever the row's own uid and club.
+              && ('uid' in d) == ('club' in d)
+              && d.get('uid', uid) == uid && d.get('club', club) == club
+              && (d.get('undoCompletedAt', null) == null || d.undoCompletedAt is timestamp)
+              // When the checkmark was made on the phone (SPEC.md, "Counted when
+              // it was done"): only on a checked-off row, never after the
+              // server's checkmark time and at most 24 hours before it. A new
+              // checkmark's server time is request.time (see changes), so a
+              // phone can move its checkmark back by 24 hours at most.
+              && (d.get('writtenAt', null) == null || (d.writtenAt is timestamp && d.status == 'done'
+                && d.completedAt is timestamp && d.writtenAt <= d.completedAt
+                && d.writtenAt > d.completedAt - duration.value(24, 'h')))
+              && (d.get('undoWrittenAt', null) == null || d.undoWrittenAt is timestamp)
+              && d.status in ['reading', 'done'] && d.startedAt is timestamp
+              && d.joinedOnDay is bool && d.comment is string && d.comment.matches('(?s)^.{0,140}$')
+              && (d.get('rating', null) == null || (d.rating is int && d.rating >= 0 && d.rating <= 5))
+              && ((d.status == 'reading' && d.completedAt == null) || (d.status == 'done' && d.completedAt is timestamp))
+              && (d.get('submittedAt', null) == null || (d.submittedAt is timestamp && d.status == 'done'
+                && d.get('rating', null) is int && d.comment.matches('(?s).*\\S.*') && d.commentAt is timestamp))
+              && d.updatedAt == request.time;
+          }
+          function starts(d) {
+            return d.status in ['reading', 'done'] && d.startedAt == request.time
+              && d.joinedOnDay == (d.get('writtenAt', request.time) < doseWork(club, work).closeAt)
+              && d.comment == '' && d.commentAt == null
+              && d.get('rating', null) == null && d.get('submittedAt', null) == null
+              && d.get('undoCompletedAt', null) == null && d.get('undoWrittenAt', null) == null
+              && ((d.status == 'reading' && d.completedAt == null) || (d.status == 'done' && d.completedAt == request.time));
+          }
+          function changes(d, old) {
+            return (old.status == 'withdrawn' && starts(d))
+              || (old.status == 'reading' && d.status == 'done'
+                && d.startedAt == old.startedAt && d.joinedOnDay == old.joinedOnDay
+                && d.diff(old).affectedKeys().hasOnly(['status', 'completedAt', 'submittedAt', 'updatedAt', 'undoCompletedAt', 'writtenAt', 'undoWrittenAt', 'uid', 'club'])
+                && d.get('submittedAt', null) == null && d.get('undoCompletedAt', null) == null
+                && d.get('undoWrittenAt', null) == null
+                // A fresh checkmark (its phone time, if any, bounded in rowShape),
+                // or Undo of "Mark as unread" within five minutes, which restores
+                // the checkmark time and phone time that unread set aside.
+                && (d.completedAt == request.time
+                  || (old.get('undoCompletedAt', null) is timestamp && d.completedAt == old.undoCompletedAt
+                    && d.get('writtenAt', null) == old.get('undoWrittenAt', null)
+                    && request.time < old.updatedAt + duration.value(5, 'm'))))
+              || (old.status == 'done' && d.status == 'reading' && d.completedAt == null && d.get('submittedAt', null) == null
+                && d.diff(old).affectedKeys().hasOnly(['status', 'completedAt', 'submittedAt', 'updatedAt', 'undoCompletedAt', 'writtenAt', 'undoWrittenAt', 'uid', 'club'])
+                && (d.get('undoCompletedAt', null) == null || d.undoCompletedAt == old.completedAt)
+                && (d.get('undoWrittenAt', null) == null || d.undoWrittenAt == old.get('writtenAt', null)))
+              || (old.status == 'done' && d.status == 'done' && d.completedAt == old.completedAt
+                && d.startedAt == old.startedAt && d.joinedOnDay == old.joinedOnDay
+                && d.diff(old).affectedKeys().hasOnly(['comment', 'commentAt', 'rating', 'submittedAt', 'updatedAt', 'uid', 'club'])
+                && (d.get('submittedAt', null) == old.get('submittedAt', null) || d.get('submittedAt', null) == null
+                  || (old.get('submittedAt', null) == null && d.submittedAt == request.time))
+                && ((d.comment == old.comment && d.commentAt == old.commentAt) || d.commentAt == request.time));
+          }
+          allow get: if doseMember(club) && (request.auth.uid == uid || (doseReleased(club, work)
+            && doseSubmitted(club, work) && resource.data.get('submittedAt', null) is timestamp));
+          // Query only submittedAt >= epoch. Never list drafts, even one's own.
+          allow list: if doseMember(club) && doseReleased(club, work) && doseSubmitted(club, work)
+            && resource.data.submittedAt >= timestamp.date(1970, 1, 1);
+          allow create: if doseMember(club) && request.auth.uid == uid && doseReleased(club, work)
+            && rowShape(request.resource.data) && starts(request.resource.data);
+          // A stamped row stays stamped: the owner's one query depends on it.
+          allow update: if doseMember(club) && request.auth.uid == uid && doseReleased(club, work)
+            && rowShape(request.resource.data) && changes(request.resource.data, resource.data)
+            && (!('uid' in resource.data) || 'uid' in request.resource.data);
+          allow delete: if false;
+        }
+        // Emoji reactions to the submitted thoughts on this text: one document
+        // per reacting member, { on: { authorUid: [keys] }, last, updatedAt }.
+        // Visible exactly where the thoughts are: to members who have
+        // submitted their own response to this text. Each write is the
+        // member's own document and changes one author's list (`last`); a new
+        // reaction needs that author's thought to be submitted now. Removing
+        // is always possible. The keys repeat client/reactions.mjs.
+        match /reactions/{uid} {
+          function reactionsBefore() {
+            return resource == null ? {} : resource.data.on;
+          }
+          function reactionList(d) {
+            return d.on.get(d.last, []);
+          }
+          allow read: if doseMember(club) && doseReleased(club, work) && doseSubmitted(club, work);
+          allow create, update: if doseMember(club) && request.auth.uid == uid
+            && doseReleased(club, work) && doseSubmitted(club, work)
+            && request.resource.data.keys().hasAll(['on', 'last', 'updatedAt'])
+            && request.resource.data.keys().hasOnly(['on', 'last', 'updatedAt'])
+            && request.resource.data.updatedAt == request.time
+            && request.resource.data.on is map && request.resource.data.on.size() <= 100
+            && request.resource.data.last is string && request.resource.data.last.matches('^[A-Za-z0-9_-]{1,128}$')
+            && request.resource.data.on.diff(reactionsBefore()).affectedKeys().hasOnly([request.resource.data.last])
+            && reactionList(request.resource.data) is list
+            && reactionList(request.resource.data).size() <= 7
+            && reactionList(request.resource.data).hasOnly(['heart', 'like', 'this', 'laugh', 'wow', 'moved', 'think'])
+            && reactionList(request.resource.data).toSet().size() == reactionList(request.resource.data).size()
+            && (reactionList(request.resource.data).toSet().difference(reactionsBefore().get(request.resource.data.last, []).toSet()).size() == 0
+              || get(/databases/$(database)/documents/dailyDose/$(club)/works/$(work)/reads/$(request.resource.data.last)).data.get('submittedAt', null) is timestamp);
+          allow delete: if false;
+        }
+      }
+      // Completion records: one per member, a map of work id to checkmark time.
+      // The organiser may read them to see who has checked which text off and
+      // when; they never contain ratings, thoughts, drafts or reading progress.
+      // Every change must equal the owner's own private row after the write:
+      // the time the checkmark counts at, which is its phone time (writtenAt)
+      // when the row has one, else the server's checkmark time.
+      match /completions/{uid} {
+        function doseRowAfter(w) {
+          return getAfter(/databases/$(database)/documents/dailyDose/$(club)/works/$(w)/reads/$(uid)).data;
+        }
+        function doseChecks() {
+          return resource == null ? {} : resource.data.works;
+        }
+        allow get: if doseMember(club) && (request.auth.uid == uid || doseOrganizer(club));
+        allow list: if doseOrganizer(club);
+        allow create, update: if doseMember(club) && request.auth.uid == uid
+          && request.resource.data.keys().hasAll(['works', 'last'])
+          && request.resource.data.keys().hasOnly(['works', 'last'])
+          && request.resource.data.works is map && request.resource.data.works.size() <= 375
+          && request.resource.data.last is string && request.resource.data.last.matches('^[A-Za-z0-9-]{1,40}$')
+          && request.resource.data.works.diff(doseChecks()).affectedKeys().hasOnly([request.resource.data.last])
+          && ((request.resource.data.last in request.resource.data.works
+              && doseRowAfter(request.resource.data.last).status == 'done'
+              && request.resource.data.works[request.resource.data.last]
+                == doseRowAfter(request.resource.data.last).get('writtenAt', doseRowAfter(request.resource.data.last).completedAt))
+            || (!(request.resource.data.last in request.resource.data.works)
+              && doseRowAfter(request.resource.data.last).status != 'done'));
+        allow delete: if false;
+      }
+      // Which reactions to one's own thoughts one has seen: one private
+      // document per member, { works: { workId: ["reactorUid:key"] }, last,
+      // updatedAt }, for the count on one's name (client/reactions.mjs).
+      // Only the owner reads or writes it, one text per write (`last`). It
+      // holds no reactions itself, only which ones the owner has looked at.
+      match /seen/{uid} {
+        function seenBefore() {
+          return resource == null ? {} : resource.data.works;
+        }
+        allow get: if doseMember(club) && request.auth.uid == uid;
+        allow list, delete: if false;
+        allow create, update: if doseMember(club) && request.auth.uid == uid
+          && request.resource.data.keys().hasAll(['works', 'last', 'updatedAt'])
+          && request.resource.data.keys().hasOnly(['works', 'last', 'updatedAt'])
+          && request.resource.data.updatedAt == request.time
+          && request.resource.data.works is map && request.resource.data.works.size() <= 375
+          && request.resource.data.last is string && request.resource.data.last.matches('^[A-Za-z0-9-]{1,40}$')
+          && request.resource.data.works.diff(seenBefore()).affectedKeys().hasOnly([request.resource.data.last])
+          && request.resource.data.works.get(request.resource.data.last, []) is list
+          && request.resource.data.works.get(request.resource.data.last, []).size() <= 600;
+      }
+      // My ranking (SPEC.md): one private document per member, { order:
+      // [workId], updatedAt }, the member's own order of the texts they have
+      // rated. Only the owner reads or writes it; the organiser has no bypass.
+      // It holds no scores: the client computes them from the order.
+      match /rankings/{uid} {
+        allow get: if doseMember(club) && request.auth.uid == uid;
+        allow list, delete: if false;
+        allow create, update: if doseMember(club) && request.auth.uid == uid
+          && request.resource.data.keys().hasAll(['order', 'updatedAt'])
+          && request.resource.data.keys().hasOnly(['order', 'updatedAt'])
+          && request.resource.data.updatedAt == request.time
+          && request.resource.data.order is list && request.resource.data.order.size() <= 375
+          && request.resource.data.order.toSet().size() == request.resource.data.order.size();
+      }
+      // Desert island (SPEC.md): one private document per member, { choices:
+      // [{ w, l, at }], updatedAt }, the member's own pairwise choices (text w
+      // chosen over text l, at = the client's time in ms). Only the owner reads
+      // or writes it; the organiser has no bypass. Rules cannot loop over a
+      // list, so only the newest choice's shape is checked here (each was the
+      // newest once); the client validates them all. No ratings are written.
+      match /desertIsland/{uid} {
+        function newestChoice() {
+          return request.resource.data.choices[request.resource.data.choices.size() - 1];
+        }
+        allow get: if doseMember(club) && request.auth.uid == uid;
+        allow list, delete: if false;
+        allow create, update: if doseMember(club) && request.auth.uid == uid
+          && request.resource.data.keys().hasAll(['choices', 'updatedAt'])
+          && request.resource.data.keys().hasOnly(['choices', 'updatedAt'])
+          && request.resource.data.updatedAt == request.time
+          && request.resource.data.choices is list && request.resource.data.choices.size() <= 5000
+          && (request.resource.data.choices.size() == 0
+            || (newestChoice() is map
+              && newestChoice().keys().hasAll(['w', 'l', 'at'])
+              && newestChoice().keys().hasOnly(['w', 'l', 'at'])
+              && newestChoice().w is string && newestChoice().w.matches('^[A-Za-z0-9-]{1,40}$')
+              && newestChoice().l is string && newestChoice().l.matches('^[A-Za-z0-9-]{1,40}$')
+              && newestChoice().w != newestChoice().l
+              && newestChoice().at is int));
+      }
+      match /gates/{work} {
+        // Retired shared gates remain untouched, inaccessible and unused.
+        allow read, write: if false;
+      }
+    }
