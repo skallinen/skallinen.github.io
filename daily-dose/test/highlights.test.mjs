@@ -15,6 +15,7 @@ test('plain text: tags dropped, br a line break, entities decoded, verse lines j
   assert.equal(plainOf('a <b>b</b> &lt;c&gt; &#x41;&#66; &nbsp;x<br/>y < z'), 'a b <c> AB \u00a0x\ny < z');
   assert.equal(blockText(blocks[2]), "Whose woods these are\nI think I'm sure.");
   assert.equal(blockText(blocks[3]), '');
+  assert.equal(plainOf('&#x1F600;!'), '\u{1F600}!');   // an astral entity is one character, two code units, as on the page and in Dart
   const { text, starts } = workText(blocks);
   assert.equal(text, "It was a dark & stormy night.\nRain fell.\n\n\n\nWhose woods these are\nI think I'm sure.\n\n\n\nII");
   assert.deepEqual(starts.map(s => text.slice(s, s + 2)), ['It', '\n\n', 'Wh', '\n\n', 'II']);

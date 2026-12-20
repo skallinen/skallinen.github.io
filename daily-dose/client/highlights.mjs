@@ -21,7 +21,7 @@ export const QUOTE_MAX = 20000;
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0' };
 export function unescape(s) {
   return String(s ?? '').replace(/&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z]+);/g, (whole, e) =>
-    e[0] === '#' ? String.fromCharCode(e[1] === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)) : ENTITIES[e] ?? whole);
+    e[0] === '#' ? String.fromCodePoint(e[1] === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)) : ENTITIES[e] ?? whole);
 }
 // Same reading as dose.blocks/runs in the new app: a piece is a tag, a run of
 // text, or a lone "<"; br is a line break, every other tag is dropped.
