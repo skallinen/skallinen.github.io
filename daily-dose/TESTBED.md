@@ -862,3 +862,8 @@ bash scripts/testbed.sh stop
 export: 16 of 16 ok with all 25 days and again with Days 101 to 109 only (OF 109, 327
 cells). Priya's 307th check off is stored, so the completion record passes the 375 cap.
 Unit tests 86 of 86, rules suite 48 of 48.
+
+The same day with the real export and `DAY1_OFFSET=124` (today Day 125): all 75 texts
+open in the reader at 390 and 1200 px without leftover marks or sideways scroll; 14 of
+them looked at. One 409 in the console comes from opening texts in quick succession (the
+emulator refuses one of two simultaneous "reading" writes).

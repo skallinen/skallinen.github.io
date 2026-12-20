@@ -501,6 +501,12 @@ The days can be stored in parts (101 to 109 first, say): the app then shows
 109 days, and the next run adds from Day 110. A gap is refused, and so is a day
 whose midnight has passed.
 
+**Live since 20.12.2026.** Rules 13:54 (ruleset 24572c17-ce0f-4220-9cf0-8e62c65ffbb4,
+before it 4d9da14f-db4d-408f-8c0f-446290d3e2cf), seed 13:54 (151 writes, all 25 days;
+read back: 375 texts, 125 days, no older work or text touched), client with the
+commit that added this line. The live rules, asked with a mocked member, refuse Day
+101 until 4.1.2027 00:00 Helsinki. The steps as they were run:
+
 Going live, in this order. Steps 2 and 3 on the Mac, in this branch's
 `daily-dose/`; steps 1 and 4 from the VM.
 
