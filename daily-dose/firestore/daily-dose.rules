@@ -507,6 +507,39 @@
         allow read: if doseDayReached(club, resource.data.day);
         allow write: if false;
       }
+      // Highlights (SPEC.md "Highlights"; daily-dose-app docs/data-contract.md,
+      // the same shape in both apps): highlights/{uid}/items/{id}, one document
+      // per highlighted passage. Private to its owner: only the owner gets,
+      // lists, creates, changes the note of or deletes them; the organiser has
+      // no bypass. A highlight is made only on a text open to its owner, with
+      // that text's day; afterwards only the note changes.
+      match /highlights/{uid}/items/{id} {
+        function highlightShape(d) {
+          return d.keys().hasAll(['v', 'uid', 'club', 'work', 'day', 'start', 'end', 'quote', 'prefix', 'suffix', 'note', 'at', 'createdAt', 'updatedAt'])
+            && d.keys().hasOnly(['v', 'uid', 'club', 'work', 'day', 'start', 'end', 'quote', 'prefix', 'suffix', 'note', 'at', 'createdAt', 'updatedAt'])
+            && d.v == 1 && d.uid == uid && d.club == club
+            && d.work is string && d.work.matches('^[A-Za-z0-9-]{1,40}$')
+            && d.day is int
+            && d.start is int && d.end is int && d.start >= 0 && d.end > d.start && d.end - d.start <= 20000
+            && d.quote is string && d.quote.size() >= 1 && d.quote.size() <= 20000
+            && d.prefix is string && d.prefix.size() <= 64
+            && d.suffix is string && d.suffix.size() <= 64
+            && d.note is string && d.note.size() <= 2000
+            && d.at is int
+            && d.createdAt is timestamp && d.updatedAt == request.time;
+        }
+        allow get, list: if request.auth != null && request.auth.uid == uid && (doseIn(club) || doseGoing(club));
+        allow create: if request.auth != null && request.auth.uid == uid && doseIn(club)
+          && id.matches('^[A-Za-z0-9_-]{8,40}$')
+          && highlightShape(request.resource.data)
+          && request.resource.data.createdAt == request.time
+          && doseOpen(club, request.resource.data.work)
+          && request.resource.data.day == doseWork(club, request.resource.data.work).day;
+        allow update: if request.auth != null && request.auth.uid == uid && doseIn(club)
+          && highlightShape(request.resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['note', 'updatedAt']);
+        allow delete: if request.auth != null && request.auth.uid == uid && (doseIn(club) || doseGoing(club));
+      }
       match /gates/{work} {
         // Retired shared gates remain untouched, inaccessible and unused.
         allow read, write: if false;

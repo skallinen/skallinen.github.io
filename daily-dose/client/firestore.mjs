@@ -1,9 +1,10 @@
-import { getFirestore, initializeFirestore, memoryLocalCache, memoryLruGarbageCollector, doc, collection, collectionGroup, query, where, onSnapshot, getDocFromServer, getDocsFromServer, setDoc, updateDoc, writeBatch, runTransaction, serverTimestamp, deleteField, arrayUnion, arrayRemove, Timestamp } from 'firebase/firestore';
+import { getFirestore, initializeFirestore, memoryLocalCache, memoryLruGarbageCollector, doc, collection, collectionGroup, query, where, onSnapshot, getDocFromServer, getDocsFromServer, setDoc, updateDoc, deleteDoc, writeBatch, runTransaction, serverTimestamp, deleteField, arrayUnion, arrayRemove, Timestamp } from 'firebase/firestore';
 import { scheduleDates, localDate } from './calendar.mjs';
 import { isReaction, tally, reactionsTo } from './reactions.mjs';
 import { programmeDays, MAX_TEXTS } from './volumes.mjs';
 import { validChoices } from './desert-island.mjs';
 import { draftConflict, writtenAtFor, countedAt } from './outbox.mjs';
+import { HIGHLIGHT_FIELDS } from './highlights.mjs';
 import { dayNumber, validateComment, validateRating, ratingSummary } from '../server/domain.mjs';
 
 const millis = t => t?.toMillis?.() ?? null;
@@ -816,8 +817,33 @@ export function createFirestoreBackend(app, user, db = openFirestore(app), { rec
     await Promise.all([shared, own, counted]);
     return result;
   }
+  // Highlights (SPEC.md): private to their owner, highlights/{uid}/items/{id}.
+  // The app keeps its own copy and queue (client/highlights.mjs); these only
+  // talk to the server. A create sent again after it had arrived (a reload
+  // between sending and the answer) is refused as an update: then the
+  // stored one is read and, when it is the same highlight, counted as sent.
+  const highlightsRef = c => collection(programRef(c), 'highlights', user().uid, 'items');
+  const highlights = {
+    async list(c) {
+      const snap = await getDocsFromServer(highlightsRef(c));
+      return snap.docs.map(d => ({ ...d.data(), id: d.id, createdAt: millis(d.data().createdAt), updatedAt: millis(d.data().updatedAt) }));
+    },
+    async create(c, h) {
+      const ref = doc(highlightsRef(c), h.id);
+      const data = Object.fromEntries(HIGHLIGHT_FIELDS.map(k => [k, h[k]]));
+      try { await setDoc(ref, { ...data, uid: user().uid, club: c, createdAt: serverTimestamp(), updatedAt: serverTimestamp() }); }
+      catch (e) {
+        if (!noAccess(e)) throw e;
+        const old = await getDocFromServer(ref);
+        if (!old.exists() || old.data().quote !== h.quote || old.data().start !== h.start) throw e;
+        if (old.data().note !== h.note) await updateDoc(ref, { note: h.note, updatedAt: serverTimestamp() });
+      }
+    },
+    async note(c, id, note) { await updateDoc(doc(highlightsRef(c), id), { note, updatedAt: serverTimestamp() }); },
+    async remove(c, id) { await deleteDoc(doc(highlightsRef(c), id)); },
+  };
   return {
-    pause, resume, attend, need,
+    pause, resume, attend, need, highlights,
     // The app's function to call when a background fetch brought newer data.
     onChange(fn) { changed = typeof fn === 'function' ? fn : () => {}; },
     // For tests and measurements: the open listeners and the one-time copies, by key.

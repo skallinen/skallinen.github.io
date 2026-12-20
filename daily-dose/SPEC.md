@@ -595,6 +595,48 @@ and Family Agenda. Node/SQLite is retained only as a local demo/test harness.
     stamp (`uid`, `club`), because a newcomer's question for earlier thoughts finds the
     rows by it. How one's own rows are read does not change by this (`readsByUid` does that).
   - This client does not show people who joined by invitation, nor their thoughts.
+- **Highlights** (Sami, 20.12.2026: "highlight in the texts like in kindle, in a way that
+  we can later list the quotes"). Private to each reader. The same documents in this app
+  and the new one (daily-dose-app `docs/data-contract.md`, "Highlights"), so the same
+  quotes show in both.
+  - In the reader: select text, then "Highlight" (a button that comes up under the
+    selection). The passage is marked. Tapping a mark offers Copy, Note and Remove;
+    Remove has an Undo.
+  - Works without a network: every change is kept on this device first
+    (`daily-dose-highlights:{uid}:{club}` in localStorage, the highlights and a queue of
+    unsent changes) and sent when the server can be reached; a mark waiting to be sent
+    says so on the Quotes page.
+  - "My quotes" in the strip under the day opens the Quotes page (`#quotes`): by text
+    (in reading order) or by date (newest first). Each quote: Open (the reader at that
+    place, the mark flashes), Copy (the quote, then author and title, then one's note),
+    Note, Remove.
+  - Stored in `dailyDose/{club}/highlights/{uid}/items/{id}`, `id` 20 random characters
+    of `A-Za-z0-9_-` made on the device (so a retried create cannot make two):
+    `{ v: 1, uid, club, work, day, start, end, quote, prefix, suffix, note, at,
+    createdAt, updatedAt }`. `start` and `end` count characters (UTF-16 code units) in
+    the text's plain text: its blocks' plain texts joined with two line breaks; a verse
+    block's lines joined with one; a table or a space is empty; html without tags, `<br>`
+    as a line break, entities decoded (`client/highlights.mjs`). `quote` is that stretch,
+    `prefix` and `suffix` up to 32 characters around it, so a highlight can be found
+    again if a text is corrected. `note` up to 2,000 characters, `at` the phone's time
+    in ms (for "by date"), `createdAt` and `updatedAt` the server's.
+  - The rules: only the owner gets, lists, creates, changes and deletes them, the
+    organiser included in "nobody else"; a create only on a text open to the owner and
+    with its day; afterwards only `note` (and `updatedAt`) may change. A member who is
+    leaving can still read and delete their own.
+- **Search** (Sami, 20.12.2026: "a search that helps you jump to a day or a text").
+  - A magnifier in the top bar, always in reach: at the top it sits in the header;
+    once the header has scrolled away it stays in the top right corner. Tapping it
+    slides a field in over the bar with the keyboard up; the readings below filter as
+    one types, by day number ("12", "day 12"), title and author, case and accents
+    ignored, never inside the texts (`client/search.mjs`).
+  - Closes with its ×, Esc, the phone's Back, and when a result is opened. Closing
+    clears the filter and returns to the same scroll place (also after reading the
+    result).
+  - On a computer also "/" or simply starting to type, never while a text field, a
+    dialog or a selection is active.
+  - Only texts that are open to the reader are searched; a coming day is not listed
+    while searching. Nothing about locked days is shown or loaded.
 - Legacy checkmarks/ratings/comments remain intact as private, unsubmitted drafts.
   Old shared-reveal fields and gate documents are ignored, never migrated into
   automatic submissions. Deployments do not change the programme date or roster.

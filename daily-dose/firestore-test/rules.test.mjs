@@ -1593,3 +1593,60 @@ test('browser adapter: feeds asked at once on a new page keep the server time', 
   const values = { startDate: '2027-01-01', timezone: 'Europe/Helsinki', boundaries: scheduleDates('2027-01-01', 'Europe/Helsinki').map(Timestamp.fromMillis), updatedAt: serverTimestamp() };
   await assertFails(updateDoc(doc(db('alice'), base), values));
 });
+
+// Highlights (SPEC.md "Highlights"): private to their owner, in shape, only on open texts.
+const hlRef = (d, owner, id) => doc(d, `${base}/highlights/${owner}/items/${id}`);
+const hlDoc = (owner, extra = {}) => ({ v: 1, uid: owner, club: 'club', work: 'today', day: 1, start: 10, end: 20, quote: 'a passage.', prefix: 'before ', suffix: ' after', note: '', at: Date.now(),
+  createdAt: serverTimestamp(), updatedAt: serverTimestamp(), ...extra });
+const highlight = (uid, id = 'abcdefgh0123456789AB', extra = {}, owner = uid) => setDoc(hlRef(db(uid), owner, id), hlDoc(owner, extra));
+test('highlights: the owner makes, reads, lists, notes and deletes her own; nobody else, the organiser included, reads, lists or writes them', async () => {
+  await assertSucceeds(highlight('bob'));
+  await assertSucceeds(highlight('bob', 'second-highlight_01', { work: 'past', start: 0, end: 4, quote: 'Rain' }));
+  assert.equal((await assertSucceeds(getDocs(collection(db('bob'), `${base}/highlights/bob/items`)))).size, 2);
+  await assertSucceeds(getDoc(hlRef(db('bob'), 'bob', 'abcdefgh0123456789AB')));
+  await assertSucceeds(updateDoc(hlRef(db('bob'), 'bob', 'abcdefgh0123456789AB'), { note: 'Mine.', updatedAt: serverTimestamp() }));
+  assert.equal((await getDoc(hlRef(db('bob'), 'bob', 'abcdefgh0123456789AB'))).data().note, 'Mine.');
+  await assertSucceeds(highlight('alice'));                                // the organiser has her own
+  for (const other of ['alice', 'cara', 'outsider', null]) {
+    await assertFails(getDoc(hlRef(db(other), 'bob', 'abcdefgh0123456789AB')));
+    await assertFails(getDocs(collection(db(other), `${base}/highlights/bob/items`)));
+    await assertFails(setDoc(hlRef(db(other), 'bob', 'theirs-in-bobs-list1'), hlDoc('bob')));
+    await assertFails(setDoc(hlRef(db(other), 'bob', 'theirs-in-bobs-list2'), hlDoc(other || 'anon')));
+    await assertFails(updateDoc(hlRef(db(other), 'bob', 'abcdefgh0123456789AB'), { note: 'Changed.', updatedAt: serverTimestamp() }));
+    await assertFails(deleteDoc(hlRef(db(other), 'bob', 'abcdefgh0123456789AB')));
+  }
+  // No query reaches anybody's highlights but one's own list.
+  await assertFails(getDocs(collectionGroup(db('alice'), 'items')));
+  await assertFails(getDocs(query(collectionGroup(db('bob'), 'items'), where('uid', '==', 'bob'))));
+  await assertSucceeds(deleteDoc(hlRef(db('bob'), 'bob', 'abcdefgh0123456789AB')));
+  assert.equal((await getDocs(collection(db('bob'), `${base}/highlights/bob/items`))).size, 1);
+});
+test('highlights: only on a text open to the owner, with its day, in shape; afterwards only the note changes', async () => {
+  await assertFails(highlight('bob', 'abcdefgh0123456789AB', { work: 'future' }));        // not open yet
+  await assertFails(highlight('bob', 'abcdefgh0123456789AB', { work: 'nosuchtext' }));
+  await assertFails(highlight('bob', 'abcdefgh0123456789AB', { day: 2 }));               // not its day
+  await assertFails(highlight('bob', 'short'));                                           // id too short
+  for (const bad of [{ v: 2 }, { uid: 'cara' }, { club: 'other' }, { start: -1 }, { end: 10 }, { quote: '' }, { note: 'x'.repeat(2001) },
+    { prefix: 'p'.repeat(65) }, { at: 'now' }, { createdAt: Timestamp.now() }, { updatedAt: Timestamp.now() }, { colour: 'yellow' }]) {
+    await assertFails(highlight('bob', 'abcdefgh0123456789AB', bad));
+  }
+  await assertSucceeds(highlight('bob', 'abcdefgh0123456789AB', { note: 'x'.repeat(2000) }));
+  const ref = hlRef(db('bob'), 'bob', 'abcdefgh0123456789AB');
+  for (const change of [{ quote: 'another passage' }, { start: 11 }, { work: 'past' }, { at: 5 }, { createdAt: serverTimestamp() }]) {
+    await assertFails(updateDoc(ref, { ...change, updatedAt: serverTimestamp() }));
+  }
+  await assertFails(updateDoc(ref, { note: 'no time' }));
+  await assertFails(setDoc(ref, hlDoc('bob')));                                           // a create again is an update of createdAt
+  await assertSucceeds(updateDoc(ref, { note: '', updatedAt: serverTimestamp() }));
+});
+test('highlights: a member who has left the club no longer writes; leaving, she still reads and deletes her own', async () => {
+  await assertSucceeds(highlight('bob'));
+  await env.withSecurityRulesDisabled(ctx => deleteDoc(doc(ctx.firestore(), 'clubs/club/members/bob')));
+  await assertFails(highlight('bob', 'another-one-of-bob01'));
+  await assertFails(getDoc(hlRef(db('bob'), 'bob', 'abcdefgh0123456789AB')));
+  await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), `${base}/members/bob`), { via: 'club', status: 'leaving' }));
+  await assertSucceeds(getDocs(collection(db('bob'), `${base}/highlights/bob/items`)));
+  await assertFails(highlight('bob', 'another-one-of-bob01'));
+  await assertFails(updateDoc(hlRef(db('bob'), 'bob', 'abcdefgh0123456789AB'), { note: 'x', updatedAt: serverTimestamp() }));
+  await assertSucceeds(deleteDoc(hlRef(db('bob'), 'bob', 'abcdefgh0123456789AB')));
+});

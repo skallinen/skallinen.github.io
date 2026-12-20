@@ -887,3 +887,27 @@ of 11 on Day 86. `check-volume-four.mjs` and `check-volume-five.mjs` 16 of 16 ea
 they now expect three and four gaps per row (one more, before Day 26) and bands from
 Volume One on. `check-stars.mjs` and `check-my-stars.mjs` 14 of 14 each: a cell's kind
 is now followed by its volume in the class, also on Days 1 to 50. Unit tests 90 of 90.
+
+## Highlights and search check (21.12.2026)
+
+The practice copy, one command (starts the bed if it is down, Day 1 = 26.9.2026 so the day
+number is the real one, all five volumes; on the utm-arch VM it runs from a copy in
+`~/.cache/dd-practice`, because symlinks on the Mac share do not resolve there):
+
+```sh
+bash ~/mac/common/projects/skallinen.github.io-highlights/daily-dose/scripts/practice.sh   # VM
+bash scripts/practice.sh stop
+```
+
+`testbed/check-highlights.mjs` on a freshly reset bed (it expects Mikko to have no highlights):
+select over two paragraphs, Highlight, the quote is the selection widened to whole words,
+Copy, Note, Remove and Undo, offline and back, the Quotes page by text and by date, Open at
+the place, his other device, Grace sees none; search by day, by author, a coming day not
+listed, Back, Esc, a result opened and read, "/" and typing at desktop width, never in a
+thought box. `CHECK_ALL=1` also opens every open text and proves its page reads the same as
+its plain text. 21.12.2026 on the VM: all green, 261 of 261 texts.
+
+```sh
+cd ~/.cache/dd-practice/daily-dose && bash scripts/testbed.sh reset
+CHECK_ALL=1 CHROME=~/.nix-profile/bin/google-chrome-stable CHECK_SHOTS=<dir> node testbed/check-highlights.mjs
+```

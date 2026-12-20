@@ -14,6 +14,9 @@ import { results, nextPair, pairKey, addChoice, validChoice, drawSeed, islandCar
 import { startDrag, step } from './drag.mjs';
 import { volumeOf, volumesIn, startsAfterGap, gridColumn, gridTracks } from './volumes.mjs';
 import { COPY_KEY, paintCopy, usableCopy, OUTBOX_ACTIONS, outboxEntries, notConnected, retryDelay } from './outbox.mjs';
+import { workText, makeHighlight, placed, byText, byDate, quoteCopy, newHighlightId, validHighlight, trimRange, NOTE_MAX,
+  emptyCopy, usableHighlightCopy, addLocal, noteLocal, removeLocal, mergeServer, pendingIds } from './highlights.mjs';
+import { parseQuery, matches } from './search.mjs';
 // The server clock as last measured, kept for a page that starts offline (SPEC.md, "Counted when it was done").
 const CLOCK_KEY = 'daily-dose-clock';
 
@@ -54,7 +57,12 @@ const state = { config: null, auth: null, user: null, demoToken: null, clubs: []
   unsent: new Set(), conflicts: new Map(),
   // May people who join later read one's earlier thoughts: true, false, or
   // null when there is nothing to ask (SPEC.md, "Your earlier thoughts").
-  earlier: null };
+  earlier: null,
+  // My quotes: by text or by date (SPEC.md "Highlights").
+  quotesSort: (() => { try { return localStorage.getItem('daily-dose-quote-sort') === 'date' ? 'date' : 'text'; } catch { return 'text'; } })(),
+  // Search (SPEC.md "Search"): { q, scroll } while its field is open; the
+  // scroll place to return to after reading a result.
+  search: null, searchReturn: null };
 // Whoever the page is for: the signed-in member, or the member of the copy.
 const who = () => state.user || state.paint;
 const dateLabel = date => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${date}T12:00:00Z`));
@@ -382,6 +390,7 @@ function routeFromUrl() {
   if (h === 'organiser') return { view: 'organiser', filter: 'all' };
   if (h === 'ranking') return { view: 'ranking', filter: 'all' };
   if (h === 'desert-island') return { view: 'island', filter: 'all' };
+  if (h === 'quotes') return { view: 'quotes', filter: 'all' };
   return { view: 'feed', filter: FILTERS.includes(h) ? h : 'all' };
 }
 // Filters replace the current history entry (Back does not walk through them);
@@ -394,6 +403,7 @@ function navigate(hash, { replace = false } = {}) {
 }
 function applyRoute() {
   const route = routeFromUrl();
+  if (state.search && route.view !== 'feed') closeSearch({ keep: true });
   if (route.filter !== state.filter || route.view !== state.view) state.sticky.clear();
   state.filter = route.filter; state.view = route.view;
   if (state.view === 'organiser') {
@@ -418,13 +428,14 @@ function shell(content) {
       `<button class="nav-button ${state.view === view ? 'active' : ''}" data-nav="${hash}" ${state.view === view ? 'aria-current="page"' : ''}>${label}</button>`).join('')}</div>` : '';
   const me = who(), name = me ? esc(me.displayName || me.name || 'you') : '';
   root.innerHTML = `${state.config?.demo ? '<div class="demo-banner">LOCAL DEMO · fictional participants · no real club data</div>' : ''}
-    <header class="site-header">${brand}${me ? `<nav aria-label="Account">
+    <header class="site-header">${brand}${me && searchable() ? searchButton() : ''}${me ? `<nav aria-label="Account">
     ${state.clubs.length > 1 ? `<label class="sr-only" for="club-select">Book club</label><select id="club-select">${state.clubs.map(c => `<option value="${esc(c.id)}" ${c.id === state.clubId ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>` : ''}
     ${views}<div class="account"><span class="me">${meMarker(me.displayName || me.name || 'you', newsCount())}<span class="user-name"><span class="signed-in-as">Signed in as </span><strong>${name}</strong></span></span><button class="nav-button sign-out" data-action="logout">Sign out</button></div></nav>` : ''}</header>
     <main id="main">${content}</main><footer class="site-footer"><span>One poem. One story. One essay.</span><span>Read at your own pace. Come back tomorrow.</span></footer>`;
   fitTextareas();
   watchNews();
   watchCards();
+  watchHeader();
 }
 
 // ---------- the cards on screen (SPEC.md, "Fewer live connections")
@@ -540,7 +551,7 @@ async function signedIn(user, demoToken = null) {
   else {
     // Signed out, or someone else: the copy goes (descriptions are members-only).
     if (state.paint || !user) store.del(COPY_KEY);
-    state.paint = null; outboxFor = null; heldOps = []; heldDrafts.clear(); state.unsent.clear(); state.conflicts.clear();
+    state.paint = null; outboxFor = null; hlFor = null; hlOff = false; state.search = null; state.searchReturn = null; searchBar?.classList.remove("open"); document.documentElement.classList.remove("searching"); heldOps = []; heldDrafts.clear(); state.unsent.clear(); state.conflicts.clear();
     if (reader.open) reader.close();
     stopPlayer(); seatPlayer(document.body);
     reader.innerHTML = '';
@@ -584,6 +595,7 @@ async function signedIn(user, demoToken = null) {
       savePaint();
       wake();
       loadEarlier();
+      loadHighlights();
       if (state.feed?.loading) refresh({ quiet: true }).catch(() => {});
       // A reload while reading reopens the text at the same place.
       if (open && state.view === 'feed' && currentWork(open)) await openReading(open, { push: false });
@@ -670,6 +682,8 @@ function howItWorks(zone) {
     <p>Before you finish, your stars and thought are private and saved as you go. After you finish, changes are shared only when you choose “Save changes”.</p>
     <p>“Mark as unread” corrects a checkmark. After you have finished, your response becomes a private draft again and the others’ responses hide. What you have seen cannot be unseen.</p>
     <p>After you finish, you can react to the thoughts (your own too) with one of seven emojis. Tap an emoji again to take yours back. Only readers who have finished the text see reactions; hold a finger on one (or point at it) to see who reacted. When others react to your thought, a number appears on your initial at the top; tap it to go to that thought.</p>
+    <p>Select a passage while reading and choose “Highlight” to keep it under My quotes. Tap a highlight to copy it, add a note or remove it. Only you see them.</p>
+    <p>The magnifier at the top finds a text by its day number, title or author.</p>
     <p>The organiser can see who has checked each text off, and when. The organiser cannot see your ratings, thoughts or drafts.</p>${earlierHelp()}</details>`;
 }
 
@@ -702,10 +716,10 @@ function feedOutline(feed) {
 }
 function feedHtml(feed, days = shownDays(feed)) {
   const campaign = feed.campaign, zone = zoneLabel(campaign.timezone), total = campaign.totalDays ?? 50;
-  const next = campaign.currentDay >= 1 && campaign.currentDay < total && ['all', 'unread'].includes(state.filter)
+  const next = !state.search && campaign.currentDay >= 1 && campaign.currentDay < total && ['all', 'unread'].includes(state.filter)
     ? `<section class="day-group upcoming" aria-labelledby="day-next"><div class="day-heading"><h2 id="day-next">Day ${idNumber(campaign.currentDay + 1)} <span>${dateLabel(addDays(campaign.today, 1))}</span></h2>
       <span><span aria-hidden="true">◷ </span>Opens tomorrow at 00:00, ${esc(zone)}</span></div></section>` : '';
-  const empty = feed.loading ? '' : `<section class="empty compact"><h2>${campaign.currentDay < 1 ? 'Your reading room is ready.' : state.filter === 'unread' ? 'Nothing left to read.' : 'Nothing here yet.'}</h2><p>${campaign.currentDay < 1 ? `Day 1 opens on ${dateLabel(campaign.startDate)}, ${esc(zone)}.` : state.filter === 'unread' ? 'You have checked off every open text. Choose All readings to revisit one.' : 'Choose another filter.'}</p></section>`;
+  const empty = feed.loading ? '' : state.search ? `<section class="empty compact"><h2>No reading matches “${esc(state.search.q.trim())}”.</h2><p>Search by day number, title or author. Coming days are not searched.</p></section>` : `<section class="empty compact"><h2>${campaign.currentDay < 1 ? 'Your reading room is ready.' : state.filter === 'unread' ? 'Nothing left to read.' : 'Nothing here yet.'}</h2><p>${campaign.currentDay < 1 ? `Day 1 opens on ${dateLabel(campaign.startDate)}, ${esc(zone)}.` : state.filter === 'unread' ? 'You have checked off every open text. Choose All readings to revisit one.' : 'Choose another filter.'}</p></section>`;
   return `${next}${days.map(daySection).join('') || empty}${feed.loading ? feedLoading : ''}`;
 }
 const feedLoading = '<section class="feed-loading" aria-live="polite"><p>Loading earlier days…</p></section>';
@@ -717,6 +731,7 @@ function render() {
   if (state.view === 'organiser' && state.organiser) return renderOrganiser();
   if (state.view === 'ranking' && feed.campaign) return renderRanking();
   if (state.view === 'island' && feed.campaign) return renderIsland();
+  if (state.view === 'quotes' && feed.campaign) { if (loadingFeed()) loadOwnRows(); return renderQuotes(); }
   if (!feed.campaign) {
     shell(`<section class="empty"><p class="eyebrow">${esc(feed.club.name)}</p><h1>Every story has<br>a beginning.</h1>
       ${feed.organizer ? scheduleForm(null) : '<p>Your organiser will set Day 1. Nothing is open yet.</p>'}
@@ -744,10 +759,10 @@ function render() {
 
 // Which cards the current filter shows. Checked-off cards stay in Unread
 // until the filter changes (state.sticky).
-const shown = w => state.filter === 'all' ||
+const shown = w => state.search ? matches(w, searchQuery()) : state.filter === 'all' ||
   (state.filter === 'unread' ? w.mine?.status !== 'done' || state.sticky.has(w.id) : w.category === state.filter);
 function personalStrip(feed) {
-  return `<section class="personal-strip" aria-label="Your progress">${feed.campaign.currentDay >= 1 ? progressLines(feed) + rankingLink() + islandLink() + myGrid(feed) : ''}<p class="timezone">Days change at midnight, ${esc(zoneLabel(feed.campaign.timezone))}.</p></section>`;
+  return `<section class="personal-strip" aria-label="Your progress">${feed.campaign.currentDay >= 1 ? progressLines(feed) + rankingLink() + islandLink() + quotesLink() + myGrid(feed) : ''}<p class="timezone">Days change at midnight, ${esc(zoneLabel(feed.campaign.timezone))}.</p></section>`;
 }
 function filterBar() {
   const unreadCount = allWorks().filter(w => w.mine?.status !== 'done').length;
@@ -2024,12 +2039,13 @@ document.addEventListener('click', async event => {
 });
 
 // ---------- the reader
-function blockHtml(block) {
-  if (block.type === 'table') return tableHtml(block.rows, block.spans);
-  if (block.type === 'space') return '<div class="reading-space"></div>';
-  if (block.lines) return `<div class="stanza">${block.lines.map(l => `<div class="verse-line" style="--indent:${l.indentEm}em;--spaces:${l.indentSpaces}ch">${l.html}</div>`).join('')}</div>`;
+// data-b: the block's place in the text, for highlights (client/highlights.mjs).
+function blockHtml(block, i) {
+  if (block.type === 'table') return tableHtml(block.rows, block.spans).replace('<div class="table-scroll"', `<div class="table-scroll" data-b="${i}"`);
+  if (block.type === 'space') return `<div class="reading-space" data-b="${i}"></div>`;
+  if (block.lines) return `<div class="stanza" data-b="${i}">${block.lines.map(l => `<div class="verse-line" style="--indent:${l.indentEm}em;--spaces:${l.indentSpaces}ch">${l.html}</div>`).join('')}</div>`;
   const tag = block.type === 'heading' ? 'h3' : 'p';
-  return `<${tag} class="text-${esc(block.type)}">${block.html}</${tag}>`;
+  return `<${tag} class="text-${esc(block.type)}" data-b="${i}">${block.html}</${tag}>`;
 }
 
 let readerId = null, ignorePop = false;
@@ -2056,7 +2072,7 @@ function saveProgress(extra = {}) {
 }
 function closeReader() { saveProgress(); if (reader.open) reader.close(); }
 
-async function openReading(id, { push = true } = {}) {
+async function openReading(id, { push = true, mark = null } = {}) {
   const generation = state.generation;
   const clubId = state.clubId;
   // Opening records only private progress, never a completed read or submission.
@@ -2074,6 +2090,9 @@ async function openReading(id, { push = true } = {}) {
     <div class="reader-end"><span>The end. Let it sit for a moment.</span><button class="primary" data-reader-complete="${id}">${done ? 'Back to its card' : '✓ I’ve read this, check it off'}</button></div>
     ${work.sourceNote ? `<details class="source-note"><summary>About this edition</summary><p>${linkify(work.sourceNote)}</p></details>` : ''}</div>`;
   readerId = id;
+  readerDay = work.day;
+  readerIndex(work.blocks);
+  paintMarks();
   const progress = store.json(localKey('progress', id));
   if (!reader.open) {
     document.documentElement.classList.add('reader-open');
@@ -2086,6 +2105,7 @@ async function openReading(id, { push = true } = {}) {
   // Continue where the reader left off; a text read to its end starts again from the top.
   const resume = progress && !progress.finished;
   const place = () => {
+    if (mark && showMark(mark)) return;
     const max = reader.scrollHeight - reader.clientHeight;
     reader.scrollTop = !resume ? 0 : progress.frac != null && max > 0 ? Math.round(progress.frac * max) : progress.top || 0;
   };
@@ -2096,7 +2116,7 @@ async function openReading(id, { push = true } = {}) {
 
 function readerClosed() {
   const id = readerId;
-  readerId = null;
+  readerId = null; readerText = null; readerSegs = []; lastPlace = null;
   document.documentElement.classList.remove('reader-open');
   if (player.cued) stopPlayer();
   seatPlayer(document.body);
@@ -2106,9 +2126,11 @@ function readerClosed() {
     // Only the cards that changed (the one just read, at least) are drawn again.
     paintFeed();
     const card = document.querySelector(`[data-work="${CSS.escape(id)}"]`);
-    card?.scrollIntoView({ block: 'center' });
+    // A result opened from the search: back to where the page was before searching.
+    if (state.searchReturn != null) { const y = state.searchReturn; state.searchReturn = null; scrollTo(0, y); requestAnimationFrame(() => scrollTo(0, y)); }
+    else card?.scrollIntoView({ block: 'center' });
     card?.focus({ preventScroll: true });
-  }
+  } else if (state.view === 'quotes') paintQuotes();
 }
 reader.addEventListener('close', readerClosed);
 // Escape closes the dialog natively: save while it still has its layout.
@@ -2126,8 +2148,411 @@ window.addEventListener('popstate', event => {
   const question = document.querySelector('dialog.confirm[open]');
   if (question) { question.close(); return; }
   if (reader.open) { closeReader(); return; }
+  if (state.search) { closeSearch({ pop: true }); return; }
   if (event.state?.reader && currentWork(event.state.reader)) { openReading(event.state.reader, { push: false }).catch(e => notify(e.message, true)); return; }
   if (state.feed) applyRoute();
+});
+
+// ---------- highlights (SPEC.md "Highlights"; the shape and the places are
+// client/highlights.mjs, shared with the new app). Private to the reader.
+// Every change goes to the copy on this device first, then to the server in
+// order; without a network it waits and is sent when the page is online.
+const hlKey = () => `daily-dose-highlights:${who()?.uid}:${state.clubId}`;
+let hlCopy = emptyCopy(), hlFor = null, hlFlushing = false, hlTry = 0, hlTimer = 0, hlOff = false;
+function highlightCopy() {
+  const k = hlKey();
+  if (hlFor !== k) { hlCopy = usableHighlightCopy(store.json(k)); hlFor = k; }
+  return hlCopy;
+}
+function keepHighlights(next) { hlCopy = next; hlFor = hlKey(); store.set(hlFor, JSON.stringify(next)); }
+const highlightList = () => Object.values(highlightCopy().items).filter(validHighlight);
+const highlightsOf = id => highlightList().filter(h => h.work === id);
+const unsentHighlights = () => pendingIds(highlightCopy());
+async function loadHighlights() {
+  if (!state.user || !state.clubId) return;
+  const k = hlKey();
+  highlightCopy();
+  if (backend?.highlights) {
+    try {
+      const list = await backend.highlights.list(state.clubId);
+      if (k !== hlKey()) return;
+      hlOff = false;
+      keepHighlights(mergeServer(highlightCopy(), list));
+    } catch (e) {
+      // Rules older than this page refuse them: kept on this device only.
+      if (e?.code === 'permission-denied') hlOff = true;
+    }
+  }
+  highlightsChanged();
+  flushHighlights();
+}
+function retryHighlights() { clearTimeout(hlTimer); hlTimer = setTimeout(flushHighlights, retryDelay(hlTry++)); }
+async function flushHighlights() {
+  if (hlFlushing || hlOff || !backend?.highlights || !state.user || !state.clubId) return;
+  hlFlushing = true;
+  const k = hlKey(), c = state.clubId;
+  try {
+    while (k === hlKey()) {
+      const q = highlightCopy().queue[0];
+      if (!q) break;
+      const h = highlightCopy().items[q.id];
+      let sentNote = null;
+      try {
+        if (q.op === 'create' && h) { sentNote = h.note; await backend.highlights.create(c, h); }
+        else if (q.op === 'note' && h) await backend.highlights.note(c, q.id, h.note);
+        else if (q.op === 'delete') await backend.highlights.remove(c, q.id);
+      } catch (e) {
+        if (notConnected(e, { signedIn: !!state.user, online: navigator.onLine !== false })) { retryHighlights(); break; }
+        if (e?.code === 'permission-denied' && q.op === 'create') hlOff = true;
+        else if (e?.code !== 'not-found') notify(`A highlight could not be saved: ${e.message}`, true);
+        if (hlOff) break;
+      }
+      hlTry = 0;
+      const now = highlightCopy(), i = now.queue.findIndex(x => x.op === q.op && x.id === q.id);
+      let queue = i >= 0 ? now.queue.filter((_, j) => j !== i) : now.queue;
+      // A note typed while its highlight was on its way goes after it.
+      if (sentNote != null && now.items[q.id] && now.items[q.id].note !== sentNote && !queue.some(x => x.id === q.id)) queue = [...queue, { op: 'note', id: q.id }];
+      keepHighlights({ ...now, queue });
+    }
+  } finally { hlFlushing = false; }
+  if (k === hlKey()) highlightsChanged();
+}
+addEventListener('online', () => { hlTry = 0; flushHighlights(); });
+// After any change: the marks in the reader, the Quotes page, the count in the strip.
+function highlightsChanged() {
+  if (reader.open && readerId) paintMarks();
+  if (state.view === 'quotes' && !document.querySelector('dialog.confirm[open]')) paintQuotes();
+  else if (state.view === 'feed' && drawn) paintChrome(false);
+}
+
+// The reader's text as the shared plain text, and its DOM text nodes in that
+// order with their offsets (`segs`). A text whose page does not read the same
+// as its plain text is never highlighted (it would put marks in the wrong place).
+let readerText = null, readerSegs = [], readerDay = null, readerOk = false;
+function textIndex(host) {
+  const segs = [];
+  for (const el of host.querySelectorAll(':scope > [data-b]')) {
+    if (el.matches('.table-scroll, .reading-space')) continue;
+    let at = readerText.starts[Number(el.dataset.b)];
+    const lines = el.classList.contains('stanza') ? [...el.querySelectorAll(':scope > .verse-line')] : [el];
+    lines.forEach((line, i) => {
+      if (i) at += 1;
+      const walk = document.createTreeWalker(line, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        if (n.nodeType === Node.TEXT_NODE) { segs.push({ node: n, at }); at += n.data.length; }
+        else if (n.tagName === 'BR') at += 1;
+      }
+    });
+  }
+  return segs;
+}
+function readerIndex(blocks) {
+  readerText = workText(blocks);
+  const host = reader.querySelector('.reading-text');
+  readerSegs = host ? textIndex(host) : [];
+  readerOk = !!host && readerSegs.every(s => readerText.text.slice(s.at, s.at + s.node.data.length) === s.node.data);
+  if (!readerOk) console.warn('Daily Dose: this text cannot be highlighted (its page and its plain text differ).');
+}
+function paintMarks() {
+  const host = reader.querySelector('.reading-text');
+  if (!host || !readerText || !readerOk) return;
+  for (const m of host.querySelectorAll('mark.hl')) m.replaceWith(...m.childNodes);
+  host.normalize();
+  readerSegs = textIndex(host);
+  const items = placed(readerText.text, highlightsOf(readerId)), unsent = unsentHighlights();
+  for (const seg of readerSegs) {
+    const len = seg.node.data.length, cover = [], cuts = new Set([0, len]);
+    for (const { h, at } of items) {
+      const a = Math.max(at.start, seg.at) - seg.at, b = Math.min(at.end, seg.at + len) - seg.at;
+      if (a < b) { cover.push([a, b, h]); cuts.add(a); cuts.add(b); }
+    }
+    if (!cover.length) continue;
+    const points = [...cuts].sort((x, y) => x - y), pieces = [];
+    let node = seg.node;
+    for (let i = points.length - 2; i >= 0; i--) {
+      const piece = points[i] > 0 ? node.splitText(points[i]) : node;
+      pieces.push([points[i], points[i + 1], piece]);
+    }
+    for (const [a, b, piece] of pieces) {
+      const on = cover.filter(([x, y]) => x <= a && y >= b).map(c => c[2]);
+      if (!on.length) continue;
+      const m = document.createElement('mark');
+      m.className = `hl${on.some(h => unsent.has(h.id)) ? ' unsent' : ''}${on.length > 1 ? ' twice' : ''}`;
+      m.dataset.h = on.sort((x, y) => x.at - y.at).map(h => h.id).join(' ');
+      piece.replaceWith(m); m.append(piece);
+    }
+  }
+  readerSegs = textIndex(host);
+}
+// A point of the selection as an offset in the plain text.
+function pointOffset(container, offset, host) {
+  if (!host.contains(container)) return host.compareDocumentPosition(container) & Node.DOCUMENT_POSITION_PRECEDING ? 0 : readerText.text.length;
+  const seg = readerSegs.find(s => s.node === container);
+  if (seg) return seg.at + Math.min(offset, seg.node.data.length);
+  const probe = document.createRange();
+  probe.setStart(container, offset);
+  const next = readerSegs.find(s => probe.comparePoint(s.node, 0) >= 0);
+  return next ? next.at : readerText.text.length;
+}
+function selectedPlace() {
+  const sel = getSelection(), host = reader.querySelector('.reading-text');
+  if (!reader.open || !readerOk || !host || !sel || sel.isCollapsed || !sel.rangeCount) return null;
+  const r = sel.getRangeAt(0);
+  if (!r.intersectsNode(host)) return null;
+  const place = trimRange(readerText.text, pointOffset(r.startContainer, r.startOffset, host), pointOffset(r.endContainer, r.endOffset, host));
+  return place && { ...place, rect: r.getBoundingClientRect() };
+}
+// The Highlight button under the selection (the phone's own menu is above it).
+let lastPlace = null, lastPlaceAt = 0, selFrame = 0;
+function hlButton() {
+  let b = reader.querySelector('.hl-make');
+  if (!b) {
+    b = document.createElement('button');
+    b.type = 'button'; b.className = 'hl-make'; b.dataset.hlMake = ''; b.hidden = true;
+    b.innerHTML = '<span aria-hidden="true">▍</span>Highlight';
+    // Pressing it must not drop the selection first.
+    b.addEventListener('pointerdown', e => e.preventDefault());
+    b.addEventListener('mousedown', e => e.preventDefault());
+    reader.append(b);
+  }
+  return b;
+}
+function placeFloating(el, rect, below = true) {
+  el.hidden = false;
+  const w = el.offsetWidth, h = el.offsetHeight, gap = 10;
+  let top = below ? rect.bottom + gap : rect.top - h - gap;
+  if (top + h > innerHeight - 8) top = rect.top - h - gap;
+  if (top < 8) top = Math.min(innerHeight - h - 8, rect.bottom + gap);
+  const left = Math.max(8, Math.min(innerWidth - w - 8, rect.left + rect.width / 2 - w / 2));
+  el.style.top = `${Math.round(top)}px`; el.style.left = `${Math.round(left)}px`;
+}
+document.addEventListener('selectionchange', () => {
+  cancelAnimationFrame(selFrame);
+  selFrame = requestAnimationFrame(() => {
+    if (!reader.open) return;
+    const p = selectedPlace(), b = hlButton();
+    if (p) { lastPlace = p; lastPlaceAt = Date.now(); closeHlMenu(); placeFloating(b, p.rect); }
+    else b.hidden = true;
+  });
+});
+function createHighlight() {
+  const p = selectedPlace() || (Date.now() - lastPlaceAt < 2000 ? lastPlace : null);
+  hlButton().hidden = true;
+  if (!p || !readerId || !state.user) return;
+  const h = makeHighlight({ id: newHighlightId(), uid: state.user.uid, club: state.clubId, work: readerId, day: readerDay,
+    text: readerText.text, start: p.start, end: p.end, at: Date.now() });
+  if (!h) return;
+  keepHighlights(addLocal(highlightCopy(), h));
+  getSelection()?.removeAllRanges();
+  lastPlace = null;
+  highlightsChanged();
+  flushHighlights();
+  if (!connected() || hlOff) notify('Highlighted. Kept on this device until it can be saved.');
+}
+// Tapping a mark: Copy, Note, Remove, for the newest highlight under the finger.
+function hlMenu() {
+  let m = reader.querySelector('.hl-menu');
+  if (!m) { m = document.createElement('div'); m.className = 'hl-menu'; m.setAttribute('role', 'group'); m.setAttribute('aria-label', 'Highlight'); m.hidden = true; reader.append(m); }
+  return m;
+}
+function closeHlMenu() { const m = reader.querySelector('.hl-menu'); if (m) { m.hidden = true; m.dataset.for = ''; } }
+function openHlMenu(mark) {
+  const id = mark.dataset.h.split(' ').pop(), m = hlMenu();
+  m.dataset.for = id;
+  m.innerHTML = ['copy', 'note', 'remove'].map(a => `<button type="button" data-hl-${a}="${esc(id)}">${{ copy: 'Copy', note: highlightCopy().items[id]?.note ? 'Edit note' : 'Note', remove: 'Remove' }[a]}</button>`).join('');
+  placeFloating(m, mark.getBoundingClientRect());
+  m.querySelector('button').focus({ preventScroll: true });
+}
+reader.addEventListener('click', e => {
+  const mark = e.target.closest?.('mark.hl');
+  if (mark && getSelection()?.isCollapsed !== false) { openHlMenu(mark); return; }
+  if (!e.target.closest?.('.hl-menu')) closeHlMenu();
+});
+reader.addEventListener('scroll', () => { closeHlMenu(); if (!getSelection()?.isCollapsed) { const p = selectedPlace(); if (p) placeFloating(hlButton(), p.rect); } }, { passive: true });
+reader.addEventListener('keydown', e => { if (e.key === 'Escape' && reader.querySelector('.hl-menu:not([hidden])')) { e.preventDefault(); closeHlMenu(); } });
+function workOf(id) { return currentWork(id) || state.feed?.days.flatMap(d => d.works).find(w => w.id === id) || null; }
+async function copyHighlight(id) {
+  const h = highlightCopy().items[id];
+  if (!h) return;
+  notify(await copyText(quoteCopy(h, workOf(h.work))) ? 'Copied.' : 'Could not copy. Select the text and copy it instead.', !1);
+}
+function noteDialog(h) {
+  return new Promise(resolve => {
+    const d = document.createElement('dialog');
+    d.className = 'confirm note-dialog';
+    d.setAttribute('aria-labelledby', 'note-title');
+    d.innerHTML = `<h2 id="note-title">${h.note ? 'Your note' : 'Add a note'}</h2><blockquote class="note-quote">${esc(h.quote.length > 280 ? `${h.quote.slice(0, 280)}…` : h.quote)}</blockquote>
+      <label class="sr-only" for="note-text">Note</label><textarea id="note-text" maxlength="${NOTE_MAX}" rows="4" placeholder="Only you see this note.">${esc(h.note)}</textarea>
+      <div class="confirm-actions"><button type="button" class="secondary" value="cancel">Cancel</button><button type="button" class="primary" value="ok">Save note</button></div>`;
+    (reader.open ? reader : document.body).append(d);
+    let answer = null;
+    d.addEventListener('click', e => {
+      const b = e.target.closest('button');
+      if (b) { if (b.value === 'ok') answer = d.querySelector('textarea').value.trim(); d.close(); } else if (e.target === d) d.close();
+    });
+    d.addEventListener('close', () => {
+      d.remove();
+      if (!history.state?.confirm) { resolve(answer); return; }
+      let done = false;
+      const finish = () => { if (!done) { done = true; resolve(answer); } };
+      ignorePop = true;
+      addEventListener('popstate', () => setTimeout(finish), { once: true });
+      setTimeout(finish, 600);
+      history.back();
+    });
+    history.pushState({ ...(history.state || {}), confirm: true }, '', location.href);
+    d.showModal();
+    d.querySelector('textarea').focus();
+  });
+}
+async function noteHighlight(id) {
+  closeHlMenu();
+  const h = highlightCopy().items[id];
+  if (!h) return;
+  const note = await noteDialog(h);
+  if (note == null || note === h.note) return;
+  keepHighlights(noteLocal(highlightCopy(), id, note));
+  highlightsChanged();
+  flushHighlights();
+}
+function removeHighlight(id) {
+  closeHlMenu();
+  const h = highlightCopy().items[id];
+  if (!h) return;
+  keepHighlights(removeLocal(highlightCopy(), id));
+  highlightsChanged();
+  flushHighlights();
+  notify('Highlight removed.', { action: { label: 'Undo', run: () => { keepHighlights(addLocal(highlightCopy(), h)); highlightsChanged(); flushHighlights(); } } });
+}
+// After opening a text from the Quotes page: its mark in view, flashing.
+function showMark(id) {
+  const m = reader.querySelector(`mark.hl[data-h~="${CSS.escape(id)}"]`);
+  if (!m) return false;
+  const top = m.getBoundingClientRect().top - reader.getBoundingClientRect().top + reader.scrollTop;
+  reader.scrollTop = Math.max(0, top - reader.clientHeight / 3);
+  for (const x of reader.querySelectorAll(`mark.hl[data-h~="${CSS.escape(id)}"]`)) { x.classList.remove('flash'); void x.offsetWidth; x.classList.add('flash'); }
+  return true;
+}
+
+// ---------- the Quotes page (#quotes): one's own highlights, by text or by date
+const QUOTE_SORTS = [['text', 'By text'], ['date', 'By date']];
+function quotesLink() {
+  if (!state.feed?.campaign) return '';
+  const n = highlightList().length;
+  return `<p class="quotes-link"><button class="text-button" data-nav="quotes">My quotes</button> <span>${n ? `${plural(n, 'passage')} highlighted` : 'Select a passage in a reading to keep it'}</span></p>`;
+}
+const dayLabel = h => `Day ${idNumber(h.day)}`;
+const madeLabel = at => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(at));
+function quoteItem(h, { withWork }) {
+  const w = workOf(h.work), unsent = unsentHighlights().has(h.id);
+  const where = withWork ? `<p class="quote-work"><strong>${esc(w?.title || h.work)}</strong>${w ? ` <span>${esc(w.author)}</span>` : ''}</p>` : '';
+  return `<li class="quote" data-quote="${esc(h.id)}">${where}<blockquote>${esc(h.quote)}</blockquote>
+    ${h.note ? `<p class="quote-note"><span class="sr-only">Your note: </span>${esc(h.note)}</p>` : ''}
+    <p class="quote-meta">${withWork ? `${dayLabel(h)} · ${category[w?.category] || ''} · ` : ''}${madeLabel(h.at)}${unsent ? ' · <span class="unsent-line">Waiting to be saved</span>' : ''}</p>
+    <div class="quote-actions"><button type="button" class="text-button" data-quote-open="${esc(h.id)}" ${w ? '' : 'disabled'}>Open</button><button type="button" class="text-button" data-hl-copy="${esc(h.id)}">Copy</button><button type="button" class="text-button" data-hl-note="${esc(h.id)}">${h.note ? 'Edit note' : 'Note'}</button><button type="button" class="text-button" data-hl-remove="${esc(h.id)}">Remove</button></div></li>`;
+}
+function quotesContent() {
+  const list = highlightList(), sort = state.quotesSort, works = new Map(allWorks().map(w => [w.id, w]));
+  const tabs = `<div class="filters quote-sort" role="group" aria-label="Order of the quotes">${QUOTE_SORTS.map(([k, label]) =>
+    `<button class="filter ${sort === k ? 'active' : ''}" data-quote-sort="${k}" aria-pressed="${sort === k}">${label}</button>`).join('')}</div>`;
+  const body = !list.length
+    ? '<section class="empty compact"><h2>No quotes yet.</h2><p>Open a reading, select a passage and choose Highlight. It is kept here, only for you.</p></section>'
+    : sort === 'date' ? `<ol class="quote-list">${byDate(list).map(h => quoteItem(h, { withWork: true })).join('')}</ol>`
+      : byText(list, works).map(g => { const w = works.get(g.work); return `<section class="quote-group"><h2>${esc(w?.title || g.work)} <span>${esc(w?.author || '')}</span></h2><p class="quote-group-meta">${dayLabel(g.items[0])}${w ? ` · ${category[w.category]}` : ''} · ${plural(g.items.length, 'passage')}</p><ol class="quote-list">${g.items.map(h => quoteItem(h, { withWork: false })).join('')}</ol></section>`; }).join('');
+  return `<section class="feed-intro quotes-intro"><div><p class="eyebrow">My quotes · only you see these</p><h1>Your quotes</h1>
+    <p class="intro-sub">${list.length ? `${plural(list.length, 'passage')} you have highlighted.` : 'Passages you highlight in the readings.'}${hlOff ? ' Kept on this device for now.' : ''}</p></div></section>
+    <div class="feed-toolbar">${tabs}<button class="text-button" data-nav="">Back to the readings</button></div><div class="quotes">${body}</div>`;
+}
+function renderQuotes() { shell(quotesContent()); }
+function paintQuotes() {
+  const box = root.querySelector('.quotes');
+  if (!box) return renderQuotes();
+  const y = scrollY;
+  shell(quotesContent());
+  scrollTo(0, y);
+}
+async function openQuote(id) {
+  const h = highlightCopy().items[id];
+  if (!h || !workOf(h.work)) return;
+  await openReading(h.work, { mark: id });
+}
+
+// ---------- search (SPEC.md "Search"; client/search.mjs): filters the readings
+// by day number, title and author while its field is open.
+let searchBar = null, headerWatch = null;
+const searchQuery = () => state.search ? parseQuery(state.search.q) : null;
+const searchButton = () => `<button type="button" class="search-open" data-search-open aria-label="Search the readings" title="Search by day, title or author"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>`;
+const searchable = () => state.view === 'feed' && !!state.feed?.campaign && state.feed.campaign.currentDay >= 1;
+// Once the header has scrolled away the magnifier stays in the top right corner.
+function watchHeader() {
+  headerWatch?.disconnect();
+  const header = root.querySelector('.site-header'), button = header?.querySelector('.search-open');
+  if (!header || !button || !('IntersectionObserver' in window)) return;
+  headerWatch = new IntersectionObserver(([e]) => button.classList.toggle('floating', !e.isIntersecting), { threshold: 0 });
+  headerWatch.observe(header);
+}
+function openSearch(initial = '') {
+  if (!searchable()) return;
+  if (state.search) { searchBar?.querySelector('input')?.focus(); return; }
+  state.search = { q: initial, scroll: scrollY };
+  history.pushState({ ...(history.state || {}), search: true }, '', location.href);
+  if (!searchBar) {
+    searchBar = document.createElement('div');
+    searchBar.className = 'search-bar';
+    searchBar.setAttribute('role', 'search');
+    searchBar.innerHTML = `<div class="search-inner"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+      <label class="sr-only" for="search-q">Search by day, title or author</label><input id="search-q" type="search" placeholder="Day, title or author" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+      <button type="button" class="search-close" data-search-close aria-label="Close search">×</button></div><p class="search-count" aria-live="polite"></p>`;
+    searchBar.querySelector('input').addEventListener('input', e => { if (state.search) { state.search.q = e.target.value; paintSearch(); } });
+    searchBar.querySelector('input').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } });
+    document.body.append(searchBar);
+  }
+  const input = searchBar.querySelector('input');
+  input.value = initial;
+  document.documentElement.classList.add('searching');
+  searchBar.classList.remove('open'); void searchBar.offsetWidth; searchBar.classList.add('open');
+  input.focus({ preventScroll: true });
+  paintSearch();
+}
+function paintSearch() {
+  const list = root.querySelector('.feed'), feed = state.feed;
+  if (!list || !feed?.campaign) return;
+  list.innerHTML = feedHtml(feed);
+  if (drawn) drawn.outline = feedOutline(feed);
+  fitTextareas(list.querySelectorAll('textarea[data-draft]'));
+  scrollTo(0, 0);
+  const n = shownDays(feed).reduce((s, d) => s + d.works.length, 0), q = searchQuery();
+  const count = searchBar?.querySelector('.search-count');
+  if (count) count.textContent = !q ? 'Type a day number, a title or an author.' : n ? `${plural(n, 'reading')} found` : '';
+  queueAttend();
+}
+// Closing clears the filter and returns to where the page was. `pop`: the
+// phone's Back did it (its history entry is gone already); `keep`: a result is
+// opening and takes over the entry.
+function closeSearch({ pop = false, keep = false } = {}) {
+  if (!state.search) return;
+  const y = state.search.scroll;
+  state.search = null;
+  searchBar?.classList.remove('open');
+  searchBar?.querySelector('input')?.blur();
+  document.documentElement.classList.remove('searching');
+  if (!pop && !keep && history.state?.search) { ignorePop = true; history.back(); }
+  const list = root.querySelector('.feed');
+  if (list && state.feed?.campaign) { list.innerHTML = feedHtml(state.feed); if (drawn) drawn.outline = feedOutline(state.feed); fitTextareas(list.querySelectorAll('textarea[data-draft]')); }
+  scrollTo(0, y);
+  requestAnimationFrame(() => scrollTo(0, y));
+  queueAttend();
+  return y;
+}
+// On a computer: "/" or simply starting to type opens it, never while a text
+// field, a dialog or a selection is in use; Esc closes it.
+document.addEventListener('keydown', event => {
+  if (state.search && event.key === 'Escape') { event.preventDefault(); closeSearch(); return; }
+  if (state.search || reader.open || !searchable() || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+  if (typing() || document.querySelector('dialog[open]') || getSelection()?.isCollapsed === false) return;
+  if (event.target?.closest?.('[contenteditable]')) return;
+  if (event.key === '/') { event.preventDefault(); openSearch(''); return; }
+  if (event.key.length === 1 && /[\p{L}\p{N}]/u.test(event.key)) { event.preventDefault(); openSearch(event.key); }
 });
 
 // ---------- events
@@ -2138,6 +2563,15 @@ async function run(event) {
   // Drawn from the copy on this phone, not signed in yet: texts, Refresh and
   // the Organiser page need the server.
   if (!state.user && state.paint && (button.dataset.read || button.dataset.nav === 'organiser' || button.dataset.action === 'refresh')) { notify('Still connecting. Try again in a moment.'); return; }
+  if (button.dataset.searchOpen !== undefined) { openSearch(''); return; }
+  if (button.dataset.searchClose !== undefined) { closeSearch(); return; }
+  if (button.dataset.hlMake !== undefined) { createHighlight(); return; }
+  if (button.dataset.hlCopy) return copyHighlight(button.dataset.hlCopy);
+  if (button.dataset.hlNote) return noteHighlight(button.dataset.hlNote);
+  if (button.dataset.hlRemove) { removeHighlight(button.dataset.hlRemove); return; }
+  if (button.dataset.quoteOpen) return openQuote(button.dataset.quoteOpen);
+  if (button.dataset.quoteSort) { state.quotesSort = button.dataset.quoteSort === 'date' ? 'date' : 'text'; store.set('daily-dose-quote-sort', state.quotesSort); paintQuotes(); return; }
+  if (button.dataset.read && state.search) { const y = closeSearch({ keep: true }); state.searchReturn = y; return openReading(button.dataset.read, { push: false }); }
   if (button.dataset.read) return openReading(button.dataset.read);
   if (button.dataset.playDay) return listen(Number(button.dataset.playDay), button.dataset.playWork || null);
   if (button.dataset.playerClose !== undefined) { stopPlayer(); if (reader.open) reader.querySelector('button[data-reader-listen], [data-close]').focus({ preventScroll: true }); return; }
