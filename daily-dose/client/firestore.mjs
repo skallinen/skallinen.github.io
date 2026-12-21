@@ -234,14 +234,25 @@ export function createFirestoreBackend(app, user, db = openFirestore(app), { rec
     catch (e) { throw noAccess(e) || e.code === 'not-found' ? new Error('This cannot be changed right now. Nothing was changed.') : e; }
     return on;
   }
+  // The server's time: one ask at a time per club, kept as a promise. Two
+  // asks at once wrote the same session row, and the read of the one held
+  // the other's server time still pending, null: the page then counted from
+  // 1970 ("We begin", Day 00, 21.12.2026). An unread time is never kept.
   async function clock(c, fresh = false) {
     if (fresh || !clocks.has(c)) {
-      const ref = doc(programRef(c), 'sessions', user().uid);
-      await setDoc(ref, { at: serverTimestamp() });
-      const snap = await getDocFromServer(ref);
-      clocks.set(c, { server: millis(snap.data().at), local: performance.now() });
+      const before = clocks.get(c);
+      const ask = Promise.resolve(before).catch(() => {}).then(async () => {
+        const ref = doc(programRef(c), 'sessions', user().uid);
+        await setDoc(ref, { at: serverTimestamp() });
+        const snap = await getDocFromServer(ref);
+        const server = millis(snap.data()?.at);
+        if (!Number.isFinite(server)) throw new Error('The server time could not be read.');
+        return { server, local: performance.now() };
+      });
+      clocks.set(c, ask);
+      ask.catch(() => { if (clocks.get(c) === ask) clocks.delete(c); });
     }
-    const t = clocks.get(c);
+    const t = await clocks.get(c);
     return t.server + performance.now() - t.local - 1000;
   }
   async function context(c) {

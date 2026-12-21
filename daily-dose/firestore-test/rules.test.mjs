@@ -1569,3 +1569,27 @@ test('once people join by invitation every write carries the stamp, with the one
     assert.deepEqual([w.mine.status, w.mine.rating, alice.stats().ownQuery], ['done', 3, []]);
   } finally { alice.reset(); }
 });
+// 21.12.2026: two feeds asked at once on a new page (the first draw and a
+// second refresh) each wrote the session clock; the read of the one then
+// held the other's server time still pending, null, and the page counted
+// from 1970: "We begin", Day 00, no readings, the Day 1 form. One ask at a
+// time per club, and an unread server time is never kept.
+test('browser adapter: feeds asked at once on a new page keep the server time', { timeout: 30000 }, async () => {
+  await env.withSecurityRulesDisabled(async ctx => {
+    const now = Date.now();
+    await updateDoc(doc(ctx.firestore(), base), { startDate: new Date(now).toISOString().slice(0, 10), timezone: 'UTC', boundaries: Array.from({ length: 51 }, (_, i) => Timestamp.fromMillis(now - 3600000 + i * 86400000)) });
+  });
+  for (let round = 0; round < 6; round++) {
+    const alice = createFirestoreBackend(null, () => ({ uid: 'alice', displayName: 'Alice' }), db('alice')._delegate);
+    try {
+      const feeds = await Promise.all([alice.request('/clubs/club/feed'), alice.request('/clubs/club/feed', { early: true })]);
+      for (const f of feeds) {
+        assert.ok(Math.abs(f.now - Date.now()) < 60000, `round ${round}: the feed's time is the server's (${new Date(f.now).toISOString()})`);
+        assert.ok(f.campaign.currentDay >= 1 && f.campaign.editable === false, `round ${round}: the programme has started (Day ${f.campaign.currentDay})`);
+      }
+    } finally { alice.reset(); }
+  }
+  // Even on a page that counts wrong, a started programme's Day 1 cannot be moved.
+  const values = { startDate: '2027-01-01', timezone: 'Europe/Helsinki', boundaries: scheduleDates('2027-01-01', 'Europe/Helsinki').map(Timestamp.fromMillis), updatedAt: serverTimestamp() };
+  await assertFails(updateDoc(doc(db('alice'), base), values));
+});
