@@ -50,3 +50,15 @@ test('a selection inside the text, or from the title on screen, is highlighted w
   await page.locator('.hl-make').evaluate(b => b.click());
   expect((await stored(page)).some(([s, e]) => s === 0 && e < 200)).toBe(true);
 });
+
+test('on a touch screen the Highlight button stands at the bottom, clear of the phone\'s own selection toolbar', async ({ browser }) => {
+  const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  await openEssay(page);
+  await scrollDown(page);
+  expect(await select(page, () => [document.querySelectorAll('.reading-text [data-b]')[5].firstChild, 5], 6)).toBe(true);
+  const box = await page.locator('.hl-make').boundingBox();
+  expect(box.y + box.height).toBeGreaterThan(844 - 90);
+  expect(Math.abs(box.x + box.width / 2 - 195)).toBeLessThan(4);
+  await context.close();
+});

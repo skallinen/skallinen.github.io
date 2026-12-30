@@ -2347,12 +2347,23 @@ function placeFloating(el, rect, below = true) {
   const left = Math.max(8, Math.min(innerWidth - w - 8, rect.left + rect.width / 2 - w / 2));
   el.style.top = `${Math.round(top)}px`; el.style.left = `${Math.round(left)}px`;
 }
+// On a touch screen the phone's own selection toolbar sits next to the
+// selection and partly hid the button (Sami, 30.12.2026), so there it stands
+// at the bottom of the screen, above the player when it is there.
+function placeMake(b, rect) {
+  if (!matchMedia('(pointer: coarse)').matches) { b.classList.remove('docked'); b.style.bottom = ''; placeFloating(b, rect); return; }
+  b.hidden = false;
+  b.classList.add('docked');
+  const floor = reader.classList.contains('has-player') ? player.el.getBoundingClientRect().top : innerHeight;
+  b.style.top = 'auto'; b.style.left = '';
+  b.style.bottom = `${Math.round(innerHeight - floor + 20)}px`;
+}
 document.addEventListener('selectionchange', () => {
   cancelAnimationFrame(selFrame);
   selFrame = requestAnimationFrame(() => {
     if (!reader.open) return;
     const p = selectedPlace(), b = hlButton();
-    if (p) { lastPlace = p; lastPlaceAt = Date.now(); closeHlMenu(); placeFloating(b, p.rect); }
+    if (p) { lastPlace = p; lastPlaceAt = Date.now(); closeHlMenu(); placeMake(b, p.rect); }
     else {
       b.hidden = true;
       // A selection that is there but cannot be highlighted must not leave an
@@ -2395,7 +2406,7 @@ reader.addEventListener('click', e => {
   if (mark && getSelection()?.isCollapsed !== false) { openHlMenu(mark); return; }
   if (!e.target.closest?.('.hl-menu')) closeHlMenu();
 });
-reader.addEventListener('scroll', () => { closeHlMenu(); if (!getSelection()?.isCollapsed) { const p = selectedPlace(); if (p) placeFloating(hlButton(), p.rect); } }, { passive: true });
+reader.addEventListener('scroll', () => { closeHlMenu(); if (!getSelection()?.isCollapsed) { const p = selectedPlace(); if (p) placeMake(hlButton(), p.rect); } }, { passive: true });
 reader.addEventListener('keydown', e => { if (e.key === 'Escape' && reader.querySelector('.hl-menu:not([hidden])')) { e.preventDefault(); closeHlMenu(); } });
 function workOf(id) { return currentWork(id) || state.feed?.days.flatMap(d => d.works).find(w => w.id === id) || null; }
 async function copyHighlight(id) {

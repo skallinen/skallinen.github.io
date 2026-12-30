@@ -482,6 +482,7 @@ mark.hl.flash { animation: hl-flash 1.6s ease-out 2; }
 .hl-make, .hl-menu { position: fixed; z-index: 5; }
 .hl-make { display: inline-flex; align-items: center; gap: .45rem; min-height: var(--tap); padding: .45rem 1.1rem; border: 0; border-radius: 999px; background: var(--ink); color: var(--card); font-size: 1rem; font-weight: 700; box-shadow: 0 6px 20px #0004; }
 .hl-make span { color: #f7e08f; font-size: 1.1rem; }
+.hl-make.docked { left: 50%; transform: translateX(-50%); margin-bottom: env(safe-area-inset-bottom); }
 .hl-make[hidden], .hl-menu[hidden] { display: none; }
 .hl-menu { display: flex; overflow: hidden; border-radius: 999px; background: var(--ink); box-shadow: 0 6px 20px #0004; }
 .hl-menu button { min-height: var(--tap); padding: .45rem 1rem; border: 0; background: none; color: var(--card); font-size: 1rem; font-weight: 600; }
