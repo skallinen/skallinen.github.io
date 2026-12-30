@@ -2284,9 +2284,19 @@ function paintMarks() {
   }
   readerSegs = textIndex(host);
 }
-// A point of the selection as an offset in the plain text.
+// A point of the selection as an offset in the plain text, or null.
+// A point outside the text (a handle dragged up into the sticky toolbar, the
+// title, the end of the reader) is moved to the nearer end of the text, but
+// only when that end is on screen: otherwise the selection would quietly take
+// everything above or below the screen. Sami, 30.12.2026: of two quotes from E96
+// one was stored as the first 19,974 characters of the essay.
 function pointOffset(container, offset, host) {
-  if (!host.contains(container)) return host.compareDocumentPosition(container) & Node.DOCUMENT_POSITION_PRECEDING ? 0 : readerText.text.length;
+  if (!host.contains(container)) {
+    const all = document.createRange();
+    all.selectNodeContents(host);
+    const before = all.comparePoint(container, offset) < 0;
+    return endOnScreen(before) ? (before ? 0 : readerText.text.length) : null;
+  }
   const seg = readerSegs.find(s => s.node === container);
   if (seg) return seg.at + Math.min(offset, seg.node.data.length);
   const probe = document.createRange();
@@ -2299,8 +2309,19 @@ function selectedPlace() {
   if (!reader.open || !readerOk || !host || !sel || sel.isCollapsed || !sel.rangeCount) return null;
   const r = sel.getRangeAt(0);
   if (!r.intersectsNode(host)) return null;
-  const place = trimRange(readerText.text, pointOffset(r.startContainer, r.startOffset, host), pointOffset(r.endContainer, r.endOffset, host));
+  const start = pointOffset(r.startContainer, r.startOffset, host), end = pointOffset(r.endContainer, r.endOffset, host);
+  const place = start != null && end != null && trimRange(readerText.text, start, end);
   return place && { ...place, rect: r.getBoundingClientRect() };
+}
+// Is the first (or last) character of the text visible below the toolbar?
+function endOnScreen(first) {
+  const seg = first ? readerSegs.find(s => s.node.data.length) : readerSegs.findLast(s => s.node.data.length);
+  if (!seg) return false;
+  const r = document.createRange(), n = seg.node.data.length;
+  r.setStart(seg.node, first ? 0 : n - 1); r.setEnd(seg.node, first ? 1 : n);
+  const box = r.getBoundingClientRect(), view = reader.getBoundingClientRect();
+  const top = Math.max(view.top, reader.querySelector('.reader-toolbar')?.getBoundingClientRect().bottom ?? view.top);
+  return box.bottom > top && box.top < Math.min(view.bottom, innerHeight);
 }
 // The Highlight button under the selection (the phone's own menu is above it).
 let lastPlace = null, lastPlaceAt = 0, selFrame = 0;
@@ -2332,7 +2353,13 @@ document.addEventListener('selectionchange', () => {
     if (!reader.open) return;
     const p = selectedPlace(), b = hlButton();
     if (p) { lastPlace = p; lastPlaceAt = Date.now(); closeHlMenu(); placeFloating(b, p.rect); }
-    else b.hidden = true;
+    else {
+      b.hidden = true;
+      // A selection that is there but cannot be highlighted must not leave an
+      // earlier place behind for the button (a collapsed one may: a tap on the
+      // button can drop the selection on a phone).
+      if (getSelection()?.isCollapsed === false) lastPlace = null;
+    }
   });
 });
 function createHighlight() {

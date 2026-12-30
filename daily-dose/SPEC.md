@@ -602,6 +602,10 @@ and Family Agenda. Node/SQLite is retained only as a local demo/test harness.
   - In the reader: select text, then "Highlight" (a button that comes up under the
     selection). The passage is marked. Tapping a mark offers Copy, Note and Remove;
     Remove has an Undo.
+  - A selection that starts or ends outside the text (in the sticky toolbar, the title
+    or below the end) is taken up to that end of the text only when that end is on
+    screen; otherwise no Highlight button comes up. (30.12.2026: a start outside
+    the text stored the first 19,974 characters of E96.)
   - Works without a network: every change is kept on this device first
     (`daily-dose-highlights:{uid}:{club}` in localStorage, the highlights and a queue of
     unsent changes) and sent when the server can be reached; a mark waiting to be sent
